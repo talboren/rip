@@ -1,0 +1,186 @@
+namespace ripgit
+
+pub const VERSION: str = "0.1.0"
+
+/// Thresholds behind every classification, printed in the report exactly as used.
+@derive(std.Json, Copy)
+pub struct Rules {
+    pub young_days: u64 = 14
+    pub quick_life_days: u64 = 7
+    pub quick_silence_days: u64 = 30
+    pub silence_days: u64 = 90
+    pub dormant_days: u64 = 30
+    pub resurrection_gap_days: u64 = 90
+}
+
+@derive(std.Json)
+pub struct Period {
+    pub kind: str
+    pub year: Option<i64>
+    pub label: str
+}
+
+@derive(std.Json)
+pub struct Author {
+    pub mode: str
+    pub identities: u64
+}
+
+@derive(std.Json)
+pub struct Skip {
+    pub reason: str
+    pub count: u64
+}
+
+@derive(std.Json)
+pub struct Scan {
+    pub ms: u64
+    pub repos_found: u64
+    pub repos_analyzed: u64
+    pub skipped: Vec<Skip>
+}
+
+@derive(std.Json)
+pub struct Named {
+    pub name: str
+    pub count: u64
+}
+
+@derive(std.Json)
+pub struct Phrase {
+    pub text: str
+    pub count: u64
+    pub generic: bool
+}
+
+@derive(std.Json)
+pub struct Summary {
+    pub started: u64 = 0
+    pub abandoned: u64 = 0
+    pub dormant: u64 = 0
+    pub active: u64 = 0
+    pub young: u64 = 0
+    pub finished: u64 = 0
+    pub one_commit: u64 = 0
+    pub dead_within_day: u64 = 0
+    pub dead_within_week: u64 = 0
+    pub median_lifespan_s: Option<i64> = .None
+    pub commits_total: u64 = 0
+    pub commits_in_abandoned: u64 = 0
+    pub resurrected: u64 = 0
+    pub longest_gap_s: Option<i64> = .None
+    pub after_midnight: u64 = 0
+    pub peak_hour: Option<u64> = .None
+    pub peak_weekday: Option<u64> = .None
+    pub by_hour: Vec<u64> = []
+    pub by_weekday: Vec<u64> = []
+    pub deaths_by_month: Vec<u64> = []
+    pub top_language_abandoned: Option<Named> = .None
+    pub common_first: Option<Phrase> = .None
+    pub common_last: Option<Phrase> = .None
+    pub longest: Option<str> = .None
+    pub shortest: Option<str> = .None
+    pub biggest: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct Epitaph {
+    pub id: str
+    pub title: str
+    pub line: str
+}
+
+@derive(std.Json)
+pub struct Insight {
+    pub id: str
+    pub headline: str
+    pub text: str
+    pub share_safe: bool
+}
+
+@derive(std.Json)
+pub struct Project {
+    pub id: str
+    pub name: str
+    pub path: Option<str>
+    pub status: str
+    pub status_source: str
+    pub born: i64
+    pub died: i64
+    pub tz_min: i64
+    pub lifespan_s: i64
+    pub silent_s: i64
+    pub commits: u64
+    pub active_days: u64
+    pub contributors: u64
+    pub language: Option<str>
+    pub files: Option<u64>
+    pub size_bytes: Option<u64>
+    pub lines_added: Option<u64>
+    pub lines_removed: Option<u64>
+    pub first_words: Option<str>
+    pub last_words: Option<str>
+    pub resurrections: u64
+    pub longest_gap_s: i64
+    pub has_remote: bool
+    pub tags: u64
+    pub shallow: bool
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub schema: u64 = 1
+    pub tool_version: str = VERSION
+    pub generated_at: i64
+    pub demo: bool = false
+    pub anonymous: bool
+    pub period: Period
+    pub author: Author
+    pub scan: Scan
+    pub rules: Rules
+    pub summary: Summary
+    pub epitaph: Epitaph
+    pub insights: Vec<Insight>
+    pub projects: Vec<Project>
+}
+
+/// What one readable repository says about itself, before any judgement about it.
+pub struct Facts {
+    pub path: str
+    pub name: str
+    /// Object id of the earliest commit; empty for a shallow clone, whose birth is unknown.
+    pub root: str = ""
+    pub last_tz: i64 = 0
+    pub tip: u64 = 0
+    /// Leading 8 bytes of every commit id, sorted, to recognise clones of one project.
+    pub ids: Vec<u64> = []
+    pub remote: str = ""
+    pub has_remote: bool = false
+    pub shallow: bool = false
+    pub tags: u64 = 0
+    pub commits: u64 = 0
+    pub mine: u64 = 0
+    pub root_mine: bool = false
+    pub born: i64 = 0
+    pub died: i64 = 0
+    pub tz_min: i64 = 0
+    pub active_days: u64 = 0
+    pub contributors: u64 = 0
+    pub first_words: str = ""
+    pub last_words: str = ""
+    pub resurrections: u64 = 0
+    pub longest_gap_s: i64 = 0
+    pub by_hour: Vec<u64> = []
+    pub by_weekday: Vec<u64> = []
+    pub language: Option<str> = .None
+    pub files: Option<u64> = .None
+    pub size_bytes: Option<u64> = .None
+    pub lines_added: Option<u64> = .None
+    pub lines_removed: Option<u64> = .None
+}
+
+pub enum Outcome {
+    Read(Facts)
+    /// Why this repository is not in the report, as a contract reason.
+    Skipped(str)
+}

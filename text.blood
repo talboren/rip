@@ -1,0 +1,151 @@
+namespace ripgit
+
+/// Characters that move the cursor, reorder text or hide it. Bidirectional controls and
+/// zero-width marks can make one name look like another.
+priv fn unprintable(c: u32) -> bool {
+    c < 32 || (c >= 0x7F && c < 0xA0) || c == 0x200B || c == 0x200E || c == 0x200F
+        || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF
+        || (c >= 0xFFF9 && c <= 0xFFFB) || (c >= 0xE0000 && c <= 0xE007F)
+}
+
+/// End of the terminal escape sequence whose ESC is at `at`.
+priv fn escape_end(b: [u8], at: u64) -> u64 {
+    let n = b.len()
+    let i = at + 1
+    if i >= n { return n }
+    let kind = b[i]
+    i += 1
+    if kind == '[' {
+        while i < n && b[i] >= 0x20 && b[i] < 0x40 { i += 1 }
+        return if i < n && b[i] >= 0x40 && b[i] < 0x7F { i + 1 } else { i }
+    }
+    if kind == ']' || kind == 'P' || kind == '_' || kind == '^' || kind == 'X' {
+        // A string sequence runs to BEL or ESC \. Unterminated, only its opener is dropped.
+        for j in i..n {
+            if b[j] == 7 { return j + 1 }
+            if b[j] == 27 && j + 1 < n && b[j + 1] == '\\' { return j + 2 }
+        }
+        return i
+    }
+    if kind >= 0x20 && kind < 0x30 {
+        while i < n && b[i] >= 0x20 && b[i] < 0x30 { i += 1 }
+        return if i < n && b[i] < 0x7F { i + 1 } else { i }
+    }
+    if kind < 0x7F && kind >= 0x30 { i } else { at + 1 }
+}
+
+/// One safe line: escape sequences and controls gone, whitespace collapsed, at most `max`
+/// characters with an ellipsis when cut.
+pub fn clean(raw: str, max: u64) -> str {
+    let b: [u8] = raw
+    let out = ""
+    let count: u64 = 0
+    let gap = false
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 27 { i = escape_end(b, i); continue }
+        let d = std.text.decode_char(raw, i)
+        let c: u32 = d.c
+        i += d.len
+        if c == ' ' || (c >= 9 && c <= 13) || c == 0xA0 || c == 0x2028 || c == 0x2029 { gap = count > 0; continue }
+        if unprintable(c) { continue }
+        if count + 1 >= max && i < b.len() { out.push("…"); return out }
+        if gap { out.push(" "); count += 1; gap = false }
+        out.push_scalar(c)
+        count += 1
+    }
+    out
+}
+
+/// Columns a character takes in a terminal: two for wide East Asian text and emoji.
+priv fn char_width(c: u32) -> u64 {
+    if (c >= 0x300 && c <= 0x36F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0x200D { return 0 }
+    if (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3)
+        || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60)
+        || (c >= 0xFFE0 && c <= 0xFFE6) || (c >= 0x1F300 && c <= 0x1FAFF) || (c >= 0x20000 && c <= 0x3FFFD) { 2 } else { 1 }
+}
+
+pub fn width(s: str) -> u64 {
+    let w: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        w += char_width(d.c)
+        i += d.len
+    }
+    w
+}
+
+/// `s` cut to `max` columns, ending in an ellipsis when something was lost.
+pub fn fit(s: str, max: u64) -> str {
+    if width(s) <= max { return s.clone() }
+    if max == 0 { return "" }
+    let out = ""
+    let w: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        let cw = char_width(d.c)
+        if w + cw > max - 1 { break }
+        out.push_scalar(d.c)
+        w += cw
+        i += d.len
+    }
+    out.push("…")
+    out
+}
+
+pub fn pad(s: str, w: u64) -> str {
+    let out = fit(s, w)
+    let have = width(out)
+    if have < w { out.push(std.text.repeat(" ", w - have)) }
+    out
+}
+
+pub fn pad_left(s: str, w: u64) -> str {
+    let have = width(s)
+    if have >= w { return s.clone() }
+    let out = std.text.repeat(" ", w - have)
+    out.push(s)
+    out
+}
+
+/// "1 commit", "2 commits".
+pub fn count_of(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
+
+/// The largest whole unit in `s` seconds, in words.
+pub fn duration(s: i64) -> str {
+    let n: u64 = if s < 0 { 0 } else { s.to_u64() }
+    if n < 60 { count_of(n, "second") }
+    else if n < 3600 { count_of(n / 60, "minute") }
+    else if n < 86400 { count_of(n / 3600, "hour") }
+    else if n < 86400 * 60 { count_of(n / 86400, "day") }
+    else if n < 86400 * 730 { count_of(n / (86400 * 30), "month") }
+    else { count_of(n / (86400 * 365), "year") }
+}
+
+/// Lowercase, trimmed, without trailing punctuation: how two messages are compared.
+pub fn phrase_key(raw: str) -> str {
+    let s = std.text.lower(raw.trim())
+    let end = s.len()
+    while end > 0 {
+        let c = s.byte(end - 1)
+        if c == '.' || c == '!' || c == ' ' || c == ',' || c == ':' || c == ';' { end -= 1 } else { break }
+    }
+    s[0..end].clone()
+}
+
+/// Messages so common that they reveal nothing about a project, and may appear on a share card.
+pub fn is_generic(key: str) -> bool {
+    match key {
+        "initial commit" | "first commit" | "init" | "initial" | "init commit" | "initial version" | "initial import"
+        | "first" | "commit" | "wip" | "work in progress" | "fix" | "fixes" | "fixed" | "bug fix" | "bugfix" | "fix bug"
+        | "fix bugs" | "fix typo" | "typo" | "typos" | "update" | "updates" | "updated" | "changes" | "change" | "cleanup"
+        | "clean up" | "refactor" | "test" | "tests" | "testing" | "add tests" | "temp" | "tmp" | "stuff" | "misc"
+        | "minor changes" | "minor fixes" | "small fixes" | "more" | "done" | "save" | "update readme" | "update readme.md"
+        | "add readme" | "create readme.md" | "readme" | "docs" | "lint" | "format" | "formatting" | "deploy" | "it works"
+        | "works" | "working" | "." | "" | "asdf" | "final" | "ok" | "oops" | "merge branch 'main'" | "merge branch 'master'"
+        | "bump version" | "release" | "hello world" | "start" | "started" | "setup" | "project setup" | "first version" => true,
+        _ => false,
+    }
+}

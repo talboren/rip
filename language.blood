@@ -1,0 +1,107 @@
+namespace ripgit
+
+/// Language of a file name, or "" for data, text and anything unrecognised.
+pub fn language_of(path: str) -> str {
+    let name = std.path.file_name(path) ?? ""
+    match name {
+        "Dockerfile" => return "Dockerfile",
+        "Makefile" | "makefile" | "GNUmakefile" => return "Makefile",
+        "Justfile" | "justfile" => return "Just",
+        "CMakeLists.txt" => return "CMake",
+        "Rakefile" | "Gemfile" => return "Ruby",
+        _ => {}
+    }
+    if name.contains(".min.") || name.ends_with(".d.ts") || name.ends_with("_pb2.py") || name.ends_with(".pb.go") { return "" }
+    let ext = std.text.ascii_lower_str(std.path.extension(name) ?? "")
+    match ext {
+        "blood" => "Blood",
+        "ts" | "tsx" | "mts" | "cts" => "TypeScript",
+        "js" | "jsx" | "mjs" | "cjs" => "JavaScript",
+        "py" | "pyw" => "Python",
+        "ipynb" => "Jupyter Notebook",
+        "rs" => "Rust",
+        "go" => "Go",
+        "rb" | "erb" => "Ruby",
+        "java" => "Java",
+        "kt" | "kts" => "Kotlin",
+        "swift" => "Swift",
+        "m" | "mm" => "Objective-C",
+        "c" | "h" => "C",
+        "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "ino" => "C++",
+        "cs" => "C#",
+        "fs" | "fsx" => "F#",
+        "php" => "PHP",
+        "scala" | "sc" => "Scala",
+        "clj" | "cljs" | "cljc" => "Clojure",
+        "ex" | "exs" => "Elixir",
+        "erl" | "hrl" => "Erlang",
+        "hs" => "Haskell",
+        "ml" | "mli" => "OCaml",
+        "elm" => "Elm",
+        "lua" => "Lua",
+        "pl" | "pm" => "Perl",
+        "r" => "R",
+        "jl" => "Julia",
+        "dart" => "Dart",
+        "zig" => "Zig",
+        "nim" => "Nim",
+        "cr" => "Crystal",
+        "v" | "sv" => "Verilog",
+        "vhd" | "vhdl" => "VHDL",
+        "asm" | "s" => "Assembly",
+        "sh" | "bash" | "zsh" | "fish" => "Shell",
+        "ps1" => "PowerShell",
+        "vim" => "Vim Script",
+        "el" | "lisp" | "scm" | "rkt" => "Lisp",
+        "gd" => "GDScript",
+        "sol" => "Solidity",
+        "tf" | "hcl" => "HCL",
+        "nix" => "Nix",
+        "vue" => "Vue",
+        "svelte" => "Svelte",
+        "astro" => "Astro",
+        "html" | "htm" => "HTML",
+        "css" => "CSS",
+        "scss" | "sass" => "SCSS",
+        "less" => "Less",
+        "sql" => "SQL",
+        "glsl" | "wgsl" | "hlsl" | "frag" | "vert" => "Shader",
+        "tex" => "TeX",
+        "gradle" | "groovy" => "Groovy",
+        _ => "",
+    }
+}
+
+/// Dependencies and build output that were committed anyway.
+pub fn is_vendored(path: str) -> bool {
+    let p = "/$path"
+    for dir in ["/node_modules/", "/vendor/", "/third_party/", "/dist/", "/build/", "/target/", "/Pods/", "/.venv/", "/venv/", "/bower_components/"] {
+        if p.contains(dir) { return true }
+    }
+    false
+}
+
+pub struct Tally {
+    pub files: u64 = 0
+    pub bytes: u64 = 0
+    priv by: std.Map<str, u64> = std.Map.new()
+}
+
+pub fn Tally.add(mut t: Tally, path: str, size: u64) {
+    t.files += 1
+    t.bytes += size
+    let lang = language_of(path)
+    if lang.is_empty() || is_vendored(path) { return }
+    let had = t.by.get_cloned(lang) ?? 0
+    t.by.insert(lang, had + size)
+}
+
+/// The language with the most bytes. Ties go to the alphabetically first, so runs agree.
+pub fn Tally.top(t: Tally) -> Option<str> {
+    let best = ""
+    let most: u64 = 0
+    t.by.for_each { k, n =>
+        if best.is_empty() || n > most || (n == most && k.cmp(best) is .Less) { best = k.clone(); most = n }
+    }
+    if best.is_empty() { .None } else { .Some(best) }
+}

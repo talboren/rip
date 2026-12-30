@@ -1,0 +1,52 @@
+namespace ripgit
+
+pub const DAY: i64 = 86400
+
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a % b < 0 { q - 1 } else { q }
+}
+
+/// A moment on the clock of whoever made the commit.
+@derive(Copy)
+pub struct Local {
+    /// Days since 1970-01-01 there.
+    pub day: i64
+    pub hour: u64
+    /// 0 is Sunday.
+    pub weekday: u64
+}
+
+pub fn local(t: i64, tz_min: i64) -> Local {
+    let s = t + tz_min * 60
+    let day = floor_div(s, DAY)
+    let wd = (day + 4) % 7
+    Local {
+        day,
+        hour: ((s - day * DAY) / 3600).to_u64(),
+        weekday: (if wd < 0 { wd + 7 } else { wd }).to_u64(),
+    }
+}
+
+/// Git allows any four digits; real offsets stay within fourteen hours.
+pub fn sane_tz(min: i32) -> i64 { if min < -840 || min > 840 { 0 } else { min.to_i64() } }
+
+pub fn date_of(t: i64, tz_min: i64) -> std.time.Date { std.time.civil_from_days(local(t, tz_min).day) }
+
+pub fn year_of(t: i64, tz_min: i64) -> i64 { date_of(t, tz_min).year.to_i64() }
+
+/// Zero-based month.
+pub fn month_of(t: i64, tz_min: i64) -> u64 {
+    let m: u64 = date_of(t, tz_min).month.to_u64()
+    m - 1
+}
+
+pub fn month_name(m: u64) -> str {
+    let names: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    names[m % 12].clone()
+}
+
+pub fn weekday_name(d: u64) -> str {
+    let names: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    names[d % 7].clone()
+}
