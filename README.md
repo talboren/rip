@@ -85,7 +85,7 @@ ripgit searches up to 64 directory levels, skips folders such as `node_modules`,
 
 ## What stays private?
 
-The scan and report work offline. No accounts, keys, telemetry or uploads. Keep the full HTML, JSON and terminal output private. They can include paths, project names and commit subjects. Use `--anonymous` to omit project names, paths and commit messages from HTML or JSON. Share cards leave out names and paths and allow only generic commit text. Review the card before sharing it.
+The scan and report work offline. No accounts, keys, telemetry or uploads. Keep the full HTML, JSON and terminal output private. They can include paths, project names and commit subjects. Use `--anonymous` to omit project names, paths and commit messages from HTML or JSON. By default, share cards leave out names and paths and allow only generic commit text. You can choose to show project names. Review the card before sharing it.
 
 ![Example landscape share card for fictional projects](docs/design/card-landscape.png)
 
