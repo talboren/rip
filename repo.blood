@@ -138,7 +138,7 @@ priv fn read_history(c: Candidate, id: Identity, now: i64) -> Outcome needs { st
             let mail = std.hash.xxh64(if email.is_empty() { name } else { email }, 0)
             if mine { let _ = mails.insert(mail) }
             let (t, sign) = date_commit(commit.author.timestamp, commit.committer.timestamp, now)
-            let subject: u64 = if mine { h.subjects.push(clean(commit.summary, 200)); h.subjects.len() - 1 } else { 0 }
+            let subject: u64 = if mine { h.oids.push(oid); h.subjects.push(clean(commit.summary, 200)); h.subjects.len() - 1 } else { 0 }
             stack.push(.Leave(h.commits.len()))
             h.commits.push(Rec {
                 id: prefix(oid), key: std.hash.xxh64("${commit.author.timestamp} $email\n${commit.summary}", 1),

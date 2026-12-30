@@ -210,7 +210,7 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
     let outcomes = read_all(cs, id, now, show)
     for i in 0..outcomes.len() {
         match outcomes[i] {
-            .Read(h) => hs.push(h.clone()),
+            .Read(h) => { let kept = h.clone(); kept.source = i; hs.push(kept) }
             .Skipped(reason) => skips.lose(tilde(cs[i].path, home), reason),
         }
     }
@@ -243,6 +243,8 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
         }
     }
     all.sort_by { a, b => born_first(a, b) }
+    let lines = std.tasks.par_map_dynamic(all.view_of(), 1, { b => count_lines(cs, hs, b.picks) })
+    for i in 0..all.len() { all[i].lines = lines[i] }
     skips.add("excluded", search.excluded)
 
     let emails: Set<u64> = Set.new()

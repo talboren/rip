@@ -181,6 +181,10 @@ pub struct History {
     pub root_author: str = ""
     pub commits: Vec<Rec> = []
     pub subjects: Vec<str> = []
+    /// Full ids of the same commits, in the order of `subjects`.
+    pub oids: Vec<git.Oid> = []
+    /// Which candidate this was read from.
+    pub source: u64 = 0
     /// Every commit id prefix, sorted, bots included.
     pub ids: Vec<u64> = []
     /// Hashes of the distinct emails the user committed with.
@@ -229,6 +233,8 @@ pub struct Body {
     pub shallow: bool = false
     pub status: str = ""
     pub manual: bool = false
+    /// The commits behind the numbers above.
+    pub picks: Vec<Pick> = []
     pub lines: Option<(u64, u64)> = .None
 }
 
