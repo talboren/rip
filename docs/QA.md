@@ -4,11 +4,14 @@ Independent test of `ripgit` 0.1.0, its report, the README and the landing page,
 Static Linux x86-64 binary built from that commit, identical to the release candidate
 (SHA-256 `53909610a1f4d1f95bcd50dbac49ca3d87d4318c3a88555aefb00d3bfb1356cf`); Git 2.47.3; headless Chromium.
 
-## Verdict: ship for Linux x86-64; macOS is not verified
+## Verdict: on hold until the next build is tested
+
+The build below passed everything listed here except the open defects. The earlier "ship for Linux x86-64" verdict on it is
+withdrawn: defect 15 is on the opening view that people will share, the first round of checks missed it, and it is being
+fixed in a new build. The final verdict will be for that build. **Nothing has been run on a Mac**, so no verdict covers
+the Apple silicon binary. Run `scripts/mac-selftest.sh` on one before calling it supported.
 
 Every defect from the first round, at `cf76d42`, is fixed and was tested again from its original steps.
-Two low-severity defects are open, and neither holds up a Linux launch. **Nothing has been run on a Mac**, so this
-verdict does not cover the Apple silicon binary. Run `scripts/mac-selftest.sh` on one before calling it supported.
 
 | # | Severity | Defect | Status |
 |---|---|---|---|
@@ -26,6 +29,7 @@ verdict does not cover the Apple silicon binary. Run `scripts/mac-selftest.sh` o
 | 12 | Low | A tiny repository whose folders all point at each other made line counting run away in time and memory. Seven variants now end within 1 second and 11 MB | fixed |
 | 13 | Low | `ripgit mark` on a linked worktree says "Marked" but has no effect, and removes a mark on the main folder. Mark the main folder instead | **open** |
 | 14 | Low | The README says share cards leave out names. They do by default, but "Show project names" adds them. The landing page has it right | **open** |
+| 15 | Medium | When the title takes two lines, the clock tower can stand behind the words under it. In the test fixture at 1440 x 900 its spire hides a full stop. It also happens while walking, and with the third line of text | **open** |
 
 ## What ran
 
@@ -43,6 +47,7 @@ verdict does not cover the Apple silicon binary. Run `scripts/mac-selftest.sh` o
 | `--anonymous` | a marker word in every name, path, author, branch, remote and message, searched in the raw files | not found |
 | Share cards | two reports that differ only in names, paths, authors and messages | default cards are identical, byte for byte. No image metadata. Names only after the toggle, which resets after each export |
 | Visuals | `tests/qa/visual.sh`: 0, 1, 5, 30, 100 and 400 stones at 1440, 1024 and 390 px, keyboard, touch, reduced motion, both card sizes; screenshots also checked by eye | 269 checks pass. 400 stones at about 60 frames a second |
+| Words in the sky | `tests/qa/header.cjs`: 5 reports, every epitaph, five screen sizes, every camera step at which the words show | **fails**: defect 15 in 81 of 450 layouts, with 5, 30 and 44 projects. The 100 and 400 stone reports are clear |
 | Installer | `tests/install_test.sh`; in the first round also a cut-off binary, a cut-off script and a machine with only `wget` | pass; wrong checksums install nothing |
 | Existing tests | `blood check`, `blood lint`, `blood test`, `tests/selftest.sh` | pass (57 unit tests, 61 self-test checks) |
 | Old defects | `tests/qa/regressions.py` replays each scanner defect and close variants | 22 of 23 pass; defect 13 fails |
@@ -70,7 +75,8 @@ HOME=/tmp/r1/home RIPGIT_NOW=1798718400 tests/qa/oracle.py build/ripgit /tmp/r1/
 tests/qa/regressions.py build/ripgit
 tests/qa/hostile.py build/ripgit
 tests/qa/visual.sh build/ripgit            # --update accepts the current look as the new baseline
+node tests/qa/header.cjs REPORT.html...    # with the reports visual.sh leaves in its folder, or any other
 ```
 
-`regressions.py` fails until defect 13 is fixed. `visual.sh` compares a coarse colour grid of each
+`regressions.py` fails until defect 13 is fixed, and `header.cjs` until defect 15 is. `visual.sh` compares a coarse colour grid of each
 screenshot, so it notices layout changes and not single pixels. Look at the screenshots after a change.
