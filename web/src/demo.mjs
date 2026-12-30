@@ -118,7 +118,7 @@ const dur = v => v === '0' ? 0 : Math.round(parseFloat(v) * { m: 60, h: 3600, d:
 const local = t => new Date((t + TZ * 60) * 1000);
 const dayOf = t => Math.floor((t + TZ * 60) / D);
 const HOURS = [23, 23, 22, 22, 21, 21, 20, 23, 0, 19, 14, 11, 16, 10];
-const all = [], projects = T.map((row, i) => {
+const all = [], commitsOf = new Map(), projects = T.map((row, i) => {
   const [name, lg, st, mo, life, nn, first, last, fl = ''] = row.split('|'); let n = +nn, L0 = dur(life);
   const night = fl.includes('m'), gap = +(/g(\d+)/.exec(fl)?.[1] || 0) * D; let born;
   for (let k = 0; ; k++) { if (k > 9000) throw Error('no date for ' + name);
@@ -141,13 +141,15 @@ const all = [], projects = T.map((row, i) => {
   let lg0 = 0, res = 0; for (let q = 1; q < n; q++) { const g = times[q] - times[q - 1]; lg0 = Math.max(lg0, g); if (g >= 90 * D) res++; }
   const files = Math.max(1, Math.round(n * (.6 + R() * 2.2)) + 2), add = Math.round(files * (30 + R() * 90) + n * 40), rem = n === 1 ? 0 : Math.round(add * (.04 + R() * .5));
   const ps = st === 'f' ? 'manual' : 'rule';
-  return { id: 'p' + (i + 1), name, path: ['~/Developer/', '~/Developer/', '~/code/', '~/Developer/experiments/'][R() * 4 | 0] + name, status: ST[st], status_source: ps, born, died: times.at(-1), tz_min: TZ, lifespan_s: times.at(-1) - born, silent_s: NOW - times.at(-1), commits: n, active_days: new Set(times.map(dayOf)).size, contributors: fl.includes('c') ? 2 : 1, language: L[lg], files, size_bytes: files * (900 + R() * 5200 | 0), lines_added: add, lines_removed: rem, first_words: first, last_words: n === 1 ? first : last, resurrections: res, longest_gap_s: n === 1 ? null : lg0, has_remote: fl.includes('r'), tags: fl.includes('t') ? 1 + (R() * 3 | 0) : 0, shallow: false };
-});
+  const rec = { id: '', name, path: ['~/Developer/', '~/Developer/', '~/code/', '~/Developer/experiments/'][R() * 4 | 0] + name, status: ST[st], status_source: ps, born, died: times.at(-1), tz_min: TZ, lifespan_s: times.at(-1) - born, silent_s: NOW - times.at(-1), commits: n, active_days: new Set(times.map(dayOf)).size, contributors: fl.includes('c') ? 2 : 1, language: L[lg], files, size_bytes: files * (900 + R() * 5200 | 0), lines_added: add, lines_removed: rem, first_words: first, last_words: n === 1 ? first : last, resurrections: res, longest_gap_s: n === 1 ? null : lg0, has_remote: fl.includes('r'), tags: fl.includes('t') ? 1 + (R() * 3 | 0) : 0, shallow: false };
+  commitsOf.set(rec, times); return rec;
+}).sort((a, b) => a.born - b.born || (a.path < b.path ? -1 : 1));
+projects.forEach((p, i) => p.id = 'p' + (i + 1));
 const dead = projects.filter(p => p.status === 'abandoned'), c = f => projects.filter(f).length, dc = f => dead.filter(f).length;
 const top = (list, k) => { const m = new Map(); for (const p of list) if (p[k] != null) m.set(p[k], (m.get(p[k]) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1])[0]; };
 const GENERIC = new Set(['initial commit', 'wip', 'fix', 'typo', 'test', 'update']);
 const w = ([t, n]) => ({ text: t, count: n, generic: GENERIC.has(t.toLowerCase()) });
-const med = a => { a = [...a].sort((x, y) => x - y); const h = a.length >> 1; return a.length & 1 ? a[h] : Math.round((a[h - 1] + a[h]) / 2); };
+const med = a => { a = [...a].sort((x, y) => x - y); const h = a.length >> 1; return a.length & 1 ? a[h] : Math.floor((a[h - 1] + a[h]) / 2); };
 const by_hour = Array(24).fill(0), by_weekday = Array(7).fill(0), deaths = Array(12).fill(0);
 for (const t of all) { by_hour[local(t).getUTCHours()]++; by_weekday[local(t).getUTCDay()]++; } for (const p of dead) deaths[local(p.died).getUTCMonth()]++;
 const night = p => local(p.born).getUTCHours() < 5, imax = a => a.indexOf(Math.max(...a));
@@ -155,18 +157,28 @@ const best = (f, l = dead) => l.reduce((a, b) => f(b) > f(a) ? b : a), tl = top(
 const S = { started: projects.length, abandoned: dead.length, dormant: c(p => p.status === 'dormant'), active: c(p => p.status === 'active'), young: c(p => p.status === 'young'), finished: c(p => p.status === 'finished'),
   one_commit: dc(p => p.commits === 1), dead_within_day: dc(p => p.lifespan_s < D), dead_within_week: dc(p => p.lifespan_s < 7 * D), median_lifespan_s: med(dead.map(p => p.lifespan_s)), commits_total: all.length, commits_in_abandoned: dead.reduce((a, p) => a + p.commits, 0),
   resurrected: c(p => p.resurrections > 0), longest_gap_s: Math.max(...projects.map(p => p.longest_gap_s || 0)), after_midnight: c(night), peak_hour: imax(by_hour), peak_weekday: imax(by_weekday), by_hour, by_weekday, deaths_by_month: deaths,
-  top_language_abandoned: { name: tl[0], count: tl[1] }, common_first: w(top(projects, 'first_words')), common_last: w(top(dead, 'last_words')), longest: long.id, shortest: dead.reduce((a, b) => b.lifespan_s < a.lifespan_s ? b : a).id, biggest: big.id };
-const mins = Math.round(S.median_lifespan_s / 60), WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  top_language_abandoned: { name: tl[0], count: tl[1] }, common_first: w(top(projects, 'first_words')), common_last: w(top(dead, 'last_words')), longest: long.id, shortest: dead.filter(p => p.commits > 1).reduce((a, b) => b.lifespan_s < a.lifespan_s ? b : a).id, biggest: big.id };
+// insights follow docs/METHODOLOGY.md section 5, in its order
+const wd = t => local(t).getUTCDay(), word = (p, re) => re.test(p.last_words.toLowerCase()), P90 = projects.filter(p => NOW - p.born >= 90 * D), alive7 = P90.filter(p => p.lifespan_s >= 7 * D);
+const jan = projects.filter(p => local(p.born).getUTCMonth() === 0 && local(p.born).getUTCDate() <= 14), janDead = jan.filter(p => p.status === 'abandoned' && local(p.died).getUTCMonth() === 0);
+const rebound = dead.filter(p => projects.some(o => o !== p && o.born - p.died > 0 && o.born - p.died <= D)).length, finals = dead.filter(p => word(p, /\b(final|finally|done|finished|complete)\b/)).length;
+const gapP = projects.reduce((a, b) => (b.longest_gap_s || 0) > (a.longest_gap_s || 0) ? b : a), gt = commitsOf.get(gapP), gi = gt.findIndex((t, i) => i && t - gt[i - 1] === gapP.longest_gap_s), after = gt.length - gi;
+const wk = projects.filter(p => [0, 6].includes(wd(p.born))), wkOnly = wk.filter(p => p.status === 'abandoned' && commitsOf.get(p).every(t => [0, 6].includes(wd(t)))).length;
+const months = s => `${Math.floor(s / (30.44 * D))} months`, I = (id, headline, text, ok = true, share_safe = true) => ok && { id, headline: String(headline), text, share_safe };
+const insights = [
+  I('rebound', rebound, `${rebound} projects went quiet within a day of you starting another. You were not single for long.`, rebound >= 3),
+  I('last_words', S.common_last.count, `${S.common_last.count} abandoned projects ended with the commit "${S.common_last.text}".`, S.common_last.count >= 3, S.common_last.generic),
+  I('second_week', `${alive7.length} of ${P90.length}`, `${alive7.length} of ${P90.length} projects saw a commit after their first week. The rest had a very good weekend.`),
+  I('january', janDead.length, `${jan.length} projects began in the first two weeks of January. ${janDead.length} never saw February.`, janDead.length >= 2),
+  I('final_words', finals, `${finals} abandoned projects have "final", "done" or similar in their last commit. In a way, they were right.`, finals >= 2),
+  I('one_commit', S.one_commit, `${S.one_commit} abandoned projects have exactly one commit. No notes.`),
+  I('long_gap', months(S.longest_gap_s), `You returned to a project after ${months(S.longest_gap_s)} of silence and made ${after} more commits.${after <= 3 ? ' It was good to catch up.' : ''}`),
+  I('weekend_only', wkOnly, `${wk.length} projects began on a weekend. ${wkOnly} never met a Monday to Friday.`, wkOnly >= 3),
+  I('language', S.top_language_abandoned.count, `${S.top_language_abandoned.count} of ${dc(p => p.language)} abandoned projects were mostly ${tl[0]}. The language is not a suspect.`)
+].filter(Boolean);
 const out = { schema: 1, tool_version: '0.1.0', generated_at: NOW, demo: true, anonymous: false, period: { kind: 'year', year: 2026, label: '2026' }, author: { mode: 'auto', identities: 2 },
-  scan: { ms: 412, repos_found: projects.length + 27, repos_analyzed: projects.length, skipped: [{ reason: 'no_commits_by_you', count: 21 }, { reason: 'born_outside_period', count: 6 }] },
+  scan: { ms: 412, repos_found: projects.length + 27, repos_analyzed: projects.length, skipped: [{ reason: 'no_commits_by_you', count: 21 }, { reason: 'not_yours', count: 4 }, { reason: 'empty', count: 2 }] },
   rules: { young_days: 14, quick_life_days: 7, quick_silence_days: 30, silence_days: 90, dormant_days: 30, resurrection_gap_days: 90 }, summary: S,
-  epitaph: { id: 'midnight-architect', title: 'The Midnight Architect', line: `${S.after_midnight} projects began after midnight. ${gone.length} of them have gone quiet.` },
-  insights: [
-    { id: 'after_midnight', headline: String(S.after_midnight), text: 'projects began after midnight.', share_safe: true },
-    { id: 'one_commit', headline: String(S.one_commit), text: 'never saw a second commit.', share_safe: true },
-    { id: 'median_lifespan', headline: `${mins} minutes`, text: 'was the median lifespan of the projects that went quiet.', share_safe: true },
-    { id: 'top_language', headline: tl[0], text: `is written on ${tl[1]} of the stones.`, share_safe: true },
-    { id: 'peak_weekday', headline: WD[S.peak_weekday], text: 'was the busiest day for commits.', share_safe: true },
-    { id: 'longest', headline: `${Math.round(long.lifespan_s / D)} days`, text: `was the longest life of a project that went quiet: ${long.name}.`, share_safe: false } ], projects };
+  epitaph: { id: 'midnight-architect', title: 'The Midnight Architect', line: `${S.after_midnight} projects began after midnight. ${gone.length} have since gone quiet.` }, insights, projects };
 writeFileSync(new URL('../demo-data.json', import.meta.url), JSON.stringify(out, null, 1) + '\n');
-console.log(out.epitaph, out.insights.map(i => i.headline + ' ' + i.text), { ...S });
+console.log(out.epitaph.line, out.insights.map(i => i.headline + ' | ' + i.text));

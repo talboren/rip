@@ -1,13 +1,16 @@
 const $ = s => document.querySelector(s), el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
 const plural = (n, a, b) => Number(n).toLocaleString('en') + ' ' + (n === 1 ? a : b || a + 's');
-function span(s, short) { if (s == null) return null; if (s <= 0) return short ? '0 minutes' : 'One commit long'; const u = (n, w) => plural(n, w); if (s < 60) return u(Math.max(1, Math.round(s)), 'second'); if (s < 5400) return u(Math.round(s / 60), 'minute'); if (s < 129600) return u(Math.round(s / 3600), 'hour'); if (s < 63072000) return u(Math.round(s / DAY), 'day'); return (s / 31557600).toFixed(1) + ' years'; }
+function span(s) { // METHODOLOGY.md section 4: durations round down
+  if (s == null) return null; if (s <= 0) return 'a single commit'; const u = (d, w) => plural(Math.floor(s / d), w); return s < 60 ? 'under a minute' : s < 5400 ? u(60, 'minute') : s < 172800 ? u(3600, 'hour') : s < 60 * DAY ? u(DAY, 'day') : s < 730 * DAY ? u(30.44 * DAY, 'month') : (Math.floor(s / 31557600 * 10) / 10).toFixed(1) + ' years'; }
 const MONTHS = 'January February March April May June July August September October November December'.split(' ');
 const when = (t, tz) => { if (t == null) return null; const d = new Date((t + (tz || 0) * 60) * 1000); return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
 
+const clean = v => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim() : v; // no control or bidi characters
 function load() {
   const parse = id => JSON.parse($(id).textContent); const raw = $('#rip-data').textContent.trim();
   const d = raw === '__RIP_' + 'DATA__' || !raw ? parse('#rip-demo') : JSON.parse(raw);
-  if (!d || typeof d !== 'object') throw Error('no data'); d.projects = Array.isArray(d.projects) ? d.projects.filter(p => p && typeof p === 'object') : []; d.insights = Array.isArray(d.insights) ? d.insights.filter(Boolean) : []; d.summary = d.summary || {}; return d;
+  if (!d || typeof d !== 'object') throw Error('no data'); d.projects = Array.isArray(d.projects) ? d.projects.filter(p => p && typeof p === 'object') : []; d.insights = Array.isArray(d.insights) ? d.insights.filter(Boolean) : []; d.summary = d.summary || {};
+  for (const p of d.projects) for (const k of ['name', 'first_words', 'last_words', 'language']) p[k] = clean(p[k]); return d;
 }
 let data; try { data = load(); } catch { document.body.append(el('p', 'The data in this report could not be read. Run the scan again to rebuild it.', 'fail')); throw Error('rip: unreadable report data'); }
 const S = data.summary, calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -20,28 +23,32 @@ const dead = S.abandoned ?? data.projects.filter(p => p.status === 'abandoned').
 $('#period').textContent = (data.period?.label || '') + (data.demo ? ', a demo' : '');
 $('#title').textContent = data.epitaph?.title || 'Here lie the projects you were definitely going to finish.';
 $('#line').textContent = data.epitaph?.line || '';
-$('#facts').textContent = !data.projects.length ? 'No projects found for this period.' : [S.started != null && S.started + ' started.', dead === 0 ? 'None went quiet.' : dead + ' went quiet.', S.median_lifespan_s != null && dead > 1 && 'Median lifespan, ' + span(S.median_lifespan_s, true) + '.'].filter(Boolean).join(' ');
+const n0 = S.started ?? data.projects.length, medS = S.median_lifespan_s;
+const told = n0 < 5 || String(data.epitaph?.line || '').startsWith(n0 + ' project'); // the epitaph already gave the count
+$('#facts').textContent = !n0 ? '' : `${told ? '' : `${plural(n0, 'project')} started, ${dead ? dead.toLocaleString('en') : 'none'} went quiet.`}${dead >= 3 && medS != null ? medS > 0 ? ' The quiet ones lasted a median of ' + span(medS) + '.' : ' The median lifespan was a single commit.' : ''}`.trim();
+$('#open-share').hidden = !data.projects.length;
 document.title = 'rip' + (data.period?.label ? ' ' + data.period.label : '');
 
 function build() {
   const vw = innerWidth, vh = innerHeight, dpr = devicePixelRatio || 1, want = clamp(Math.min(vh / 262, vw / (vw < 760 ? 190 : 320)), 1.4, 9), k = Math.max(1, Math.round(want * dpr)); scale = k / dpr;
   const W = Math.ceil(vw / scale), H = Math.ceil(vh / scale), keep = sel && sel.ref, frac = scene && scene.L ? cam / scene.L : 0; world.width = W; world.height = H; world.style.width = W * scale + 'px'; world.style.height = H * scale + 'px';
   const bar = $('#bar').offsetHeight / scale, headBottom = $('#sky').getBoundingClientRect().bottom / scale, tall = H > W * 1.15;
-  scene = new Scene(data, W, H, { bar: Math.round(bar - 12), hz: tall ? Math.round(clamp(Math.max(H * .4, headBottom + 8), H * .36, H * .52)) : Math.round(H * .44) }); scene.keeper = drawKeeper;
+  const lineBottom = $('#line').getBoundingClientRect().bottom / scale, mr = Math.round(clamp(Math.min(W, H) * (tall ? .17 : .15), 20, 62)), my = tall ? Math.min(Math.max(H * .26, lineBottom + mr + 4), H * .4) : undefined;
+  scene = new Scene(data, W, H, { bar: Math.round(bar - 12), mr, my, hz: Math.round(clamp(Math.max(headBottom + 8, tall ? my + mr * .6 : 0), H * (tall ? .38 : .44), H * .52)) }); scene.keeper = drawKeeper;
   cam = goal = frac * scene.L; list(); if (keep) { sel = scene.items.find(i => i.ref === keep) || null; if (sel) show(sel, pinned); }
   $('.walk').style.visibility = scene.L < 4 ? 'hidden' : ''; dirty = true; place();
 }
-const say = it => it.kind === 'mark' ? (it.ref.headline || '') + ' ' + (it.ref.text || '') : (it.ref.name || 'Unnamed') + ', ' + ({ abandoned: 'went quiet', dormant: 'dormant', active: 'active', young: 'newly started', finished: 'finished' }[it.ref.status]) + (it.kind === 'stone' && it.ref.died != null ? ' ' + when(it.ref.died, it.ref.tz_min) : '');
+const say = it => it.kind === 'mark' ? it.ref.text || it.ref.headline || '' : (it.ref.name || 'Unnamed') + ', ' + ({ abandoned: 'went quiet', dormant: 'dormant', active: 'active', young: 'newly started', finished: 'finished' }[it.ref.status]) + (it.kind === 'stone' && it.ref.died != null ? ' ' + when(it.ref.died, it.ref.tz_min) : '');
 function list() { const ul = $('#stones'), had = ul.contains(document.activeElement); ul.replaceChildren(...scene.nav.map((it, i) => { const b = el('button', say(it)); b.type = 'button'; b.tabIndex = i ? -1 : 0; b.addEventListener('focus', () => { pick(it, true, true); }); it.b = b; const li = el('li'); li.append(b); return li; })); if (had && sel) sel.b?.focus(); }
 
 // inscriptions
 function row(dl, k, v) { if (v == null || v === '') return; dl.append(el('dt', k), el('dd', String(v))); }
 function show(it, pin) {
-  const p = it.ref, dl = card.querySelector('dl'), last = card.querySelector('.last'), h = card.querySelector('h3'); dl.replaceChildren(); last.replaceChildren(); pinned = pin; card.classList.toggle('pin', pin);
-  if (it.kind === 'mark') { card.querySelector('.lies').textContent = ''; h.textContent = p.headline ?? ''; last.append(el('q', '')); last.firstChild.replaceWith(el('span', p.text ?? '')); last.firstChild.style.color = 'inherit'; }
+  const p = it.ref, dl = card.querySelector('dl'), last = card.querySelector('.last'), h = card.querySelector('h3'); dl.replaceChildren(); last.replaceChildren(); pinned = pin; card.classList.toggle('pin', pin); card.classList.toggle('mark', it.kind === 'mark');
+  if (it.kind === 'mark') { card.querySelector('.lies').textContent = ''; h.textContent = p.headline ?? ''; last.append(el('span', p.text ?? '', 'told')); }
   else { const tz = p.tz_min, dead = p.status === 'abandoned';
     card.querySelector('.lies').textContent = { abandoned: 'Here lies', dormant: 'Here sleeps', active: 'Here grows', young: 'Just planted', finished: 'Finished' }[p.status]; h.textContent = p.name || 'Unnamed';
-    row(dl, 'Born', when(p.born, tz)); row(dl, dead ? 'Died' : 'Last commit', when(p.died, tz)); if (dead && p.commits !== 1) row(dl, 'Lived', p.lifespan_s ? span(p.lifespan_s) : null);
+    row(dl, 'Born', when(p.born, tz)); row(dl, dead ? 'Died' : 'Last commit', when(p.died, tz)); if (dead && p.commits !== 1) row(dl, 'Lifespan', p.lifespan_s ? span(p.lifespan_s) : null);
     row(dl, 'Commits', p.commits?.toLocaleString('en')); row(dl, 'Active days', p.active_days?.toLocaleString('en')); row(dl, 'Language', p.language);
     if (p.resurrections > 0) row(dl, 'Resurrected', p.resurrections === 1 ? 'Once' : p.resurrections + ' times'); if (p.status_source === 'manual') row(dl, 'Decided by', 'You');
     if (p.last_words) last.append(el('span', dead ? 'Last words' : 'Latest words'), el('q', p.last_words)); }
@@ -87,7 +94,7 @@ function moveKeeper(dt) { const top = scene.W + scene.L - 14, aim = clamp(sel ? 
 // a caption in the sky says where you are
 let capKey = ''; function caption() { const away = cam > scene.W * .3 && scene.L > scene.W * .4; document.body.classList.toggle('away', away); if (!away) return; const w = $('#where'), mid = scene.gate != null && cam > scene.gate - scene.W * .12; let a = '', b = '';
   if (mid) { a = 'The living'; b = [S.active && S.active + ' growing', S.young && S.young + ' just planted', S.dormant && S.dormant + ' asleep', S.finished && S.finished + ' finished'].filter(Boolean).join(', '); }
-  else { let best = null, bd = 1e9; for (const s of scene.stones) { const d = Math.abs(scene.camFor(s) - cam); if (s.ref.died != null && d < bd) { bd = d; best = s; } } if (best) { const d = new Date((best.ref.died + (best.ref.tz_min || 0) * 60) * 1000), m = d.getUTCMonth(); if (data.period?.kind === 'year' && d.getUTCFullYear() === data.period.year) { a = MONTHS[m]; const n = S.deaths_by_month?.[m]; b = n ? n + ' went quiet' : ''; } else a = String(d.getUTCFullYear()); } }
+  else { let best = null, bd = 1e9; for (const s of scene.stones) { const d = Math.abs(scene.camFor(s) - cam); if (s.ref.died != null && d < bd) { bd = d; best = s; } } if (best) { const d = new Date((best.ref.died + (best.ref.tz_min || 0) * 60) * 1000), m = d.getUTCMonth(); if (data.period?.kind === 'year' && d.getUTCFullYear() === data.period.year) { a = MONTHS[m]; const n = S.deaths_by_month?.[m], soon = Date.UTC(data.period.year, m + 1, 1) / 1000 > (data.generated_at ?? 1e12) - 90 * DAY; b = n ? n + ' went quiet' + (soon ? ' so far. Too soon to tell.' : '') : ''; } else a = String(d.getUTCFullYear()); } }
   if (a + b !== capKey) { capKey = a + b; w.firstChild.textContent = a; w.lastChild.textContent = b; } }
 
 let prev = 0, lastCam = -1; function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - prev) / 1000); prev = now; if (!scene) return;
@@ -98,22 +105,22 @@ let prev = 0, lastCam = -1; function frame(now) { requestAnimationFrame(frame); 
 // how we decide
 function how() {
   const b = $('#how .body'); if (b.childNodes.length) return; const R = data.rules || {}, A = data.scan || {}, pic = (px, s = 2) => { const c = px.canvas(); c.style.width = c.width * s + 'px'; return c; }, t = (o) => ({ seed: 9, shape: 'round', mat: 'slate', size: .3, moss: 0, crack: 0, tilt: 0, ...o });
-  const ul = rows => { const u = el('ul'); for (const [px, h, s] of rows) { const li = el('li'), d = el('div'); d.append(el('b', h), el('span', s)); li.append(pic(px, px.h > 40 ? 1 : 2), d); u.append(li); } return u; }; const h2 = el('h2', 'How we decide'); h2.id = 'how-t';
-  b.append(h2, el('p', 'Silence is only a proxy. Git knows when you last committed. It does not know if you finished, moved on, or are using the thing every day.', 'lead'), el('h3', 'Which plot a project gets'));
-  b.append(ul([[paintYoung(3), 'Just planted', `Born less than ${R.young_days ?? 14} days ago. Too soon to say.`], [drawStone(t({})), 'Went quiet', `No commits for ${R.silence_days ?? 90} days. If it lived under ${R.quick_life_days ?? 7} days, ${R.quick_silence_days ?? 30} quiet days are enough.`], [paintTree(5, .3, null), 'Asleep', `No commits for ${R.dormant_days ?? 30} days, but not long enough for a stone.`], [paintTree(8, .3, BLOOMS[0]), 'Growing', 'Everything else with a recent commit.'], [paintFinished(1), 'Finished', 'Only you can say so. Your own marks override every rule here.']]));
-  b.append(el('p', `A resurrection is a gap of ${R.resurrection_gap_days ?? 90} days or more, followed by another commit. A project counts as yours if you made its first commit or at least half of them.`), el('h3', 'How to read a stone'));
-  b.append(ul([[drawStone(t({ shape: 'woodcross' })), 'Shape is lifespan', 'A wooden cross or a small nub had one commit. Tall crosses, obelisks and angels lasted months.'], [drawStone(t({ mat: 'sand', size: 1, shape: 'shoulder' })), 'Colour is language, size is commits', 'Projects in the same language are cut from the same rock.'], [drawStone(t({ moss: .8, crack: .9, seed: 21 })), 'Moss and cracks are silence', 'The longer since the last commit, the more the weather has had its way.'], [new Px(14, 16).sprite(SPR.ghost, PAL, 2, 2), 'A ghost came back at least once', 'Fresh soil means the last commit was recent. A candle means 25 commits or more.']]));
-  const skip = (A.skipped || []).filter(s => s && s.count > 0).map(s => s.count + ' ' + ({ no_commits_by_you: 'had no commits by you', born_outside_period: 'began outside this period', not_yours: 'were mostly someone else’s', empty: 'were empty', excluded: 'were excluded', error: 'could not be read' }[s.reason] || String(s.reason).replace(/_/g, ' ')));
-  b.append(el('h3', 'This scan')); if (A.repos_found != null) b.append(el('p', `${plural(A.repos_found, 'repo')} found, ${plural(A.repos_analyzed ?? 0, 'repo')} read${A.ms != null ? ' in ' + (A.ms < 1000 ? A.ms + ' ms' : (A.ms / 1000).toFixed(1) + ' s') : ''}.${skip.length ? ' Of the rest, ' + skip.join(', ') + '.' : ''}`)); b.append(el('p', 'This page makes no network requests. It contains project names and commit messages, so treat the file as private.', 'fine'));
+  const ul = rows => { const u = el('ul'); for (const [px, h, s] of rows) { const li = el('li'), d = el('div'); d.append(el('b', h), el('span', s)); li.append(pic(px, 2), d); u.append(li); } return u; }; const h2 = el('h2', 'How we decide'); h2.id = 'how-t';
+  b.append(h2, el('p', 'Silence is only a proxy. Git knows when you last committed. It cannot tell a dead project from a finished one.', 'lead'), el('h3', 'Which plot a project gets'));
+  b.append(ul([[drawStone(t({})), 'Went quiet', `No commits for ${R.silence_days ?? 90} days, or for ${R.quick_silence_days ?? 30} if it lived under ${R.quick_life_days ?? 7} days.`], [paintTree(5, -.25, null), 'Asleep', `No commits for ${R.dormant_days ?? 30} days, but not long enough for a stone.`], [paintTree(8, -.4, BLOOMS[0]), 'Growing', 'Still getting commits.'], [paintYoung(3), 'Just planted', `Born less than ${R.young_days ?? 14} days ago. Too soon to say.`], [paintFinished(1), 'Finished', 'Only you can say so. Run ripgit mark PATH finished, then scan again. Your mark beats every rule here.']]));
+  b.append(el('p', `A project is yours if you made at least half of its commits, or its first commit and at least a quarter. It is resurrected if it was silent for ${R.resurrection_gap_days ?? 90} days or more and then got another commit. Lifespan runs from your first commit to your last. It is not time spent.`), el('h3', 'How to read a stone'));
+  b.append(ul([[drawStone(t({ shape: 'woodcross' })), 'Shape is lifespan', 'A wooden cross or a small nub had one commit. Tall crosses, obelisks and angels lasted months.'], [drawStone(t({ mat: 'sand', size: 1, shape: 'shoulder' })), 'Colour is language, size is commits', 'Projects in the same language are cut from the same rock.'], [drawStone(t({ moss: .8, crack: .9, seed: 21 })), 'Moss and cracks are silence', 'The longer the silence, the more the weather has had its way.'], [new Px(14, 16).sprite(SPR.ghost, PAL, 2, 2), 'A ghost came back at least once', 'Fresh soil means the last commit was recent. A candle means 25 commits or more.']]));
+  const skip = (A.skipped || []).filter(s => s && s.count > 0).map(s => s.count + ' ' + ({ no_commits_by_you: 'had no commits by you', not_yours: 'were mostly other people’s work', empty: 'were empty', excluded: 'were excluded', unreadable: 'could not be read', submodule: 'were submodules', duplicate_clone: 'were second clones', bad_dates: 'had no usable dates', shallow_history: 'were shallow clones with no known birth' }[s.reason] || String(s.reason).replace(/_/g, ' ')));
+  b.append(el('h3', 'This scan')); if (A.repos_found != null) b.append(el('p', `${plural(A.repos_found, 'repo')} found, ${plural(A.repos_analyzed ?? 0, 'repo')} read${A.ms != null ? ' in ' + (A.ms < 1000 ? A.ms + ' ms' : (A.ms / 1000).toFixed(1) + ' s') : ''}.${skip.length ? ' Left out: ' + skip.join(', ') + '.' : ''}`)); b.append(el('p', 'This page makes no network requests. It contains project names and commit messages, so treat the file as private.', 'fine'));
 }
 $('#open-how').addEventListener('click', () => { how(); drop(); $('#how').showModal(); }); $('#open-share').addEventListener('click', () => { drop(); $('#share').showModal(); preview(); });
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d) d.close(); });
 
 // share cards
 const opt = () => [document.querySelector('[name=fmt]:checked').value, $('#names').checked && !data.anonymous]; let current;
-function preview() { const [f, n] = opt(); current = drawCard(data, f, n); const c = $('#preview'); c.width = current.width; c.height = current.height; c.getContext('2d').drawImage(current, 0, 0); c.setAttribute('aria-label', `Preview of the ${f} card. ${data.epitaph?.title || ''}. ${dead} went quiet.`); $('#privacy').textContent = n ? 'This card shows some of your project names. Check them before you post it.' : 'No project names, paths or commit messages of yours are on this card.'; }
+function preview() { const [f, n] = opt(); current = drawCard(data, f, n); const c = $('#preview'); c.width = current.width; c.height = current.height; c.getContext('2d').drawImage(current, 0, 0); c.setAttribute('aria-label', `Preview of the ${f} card. ${data.epitaph?.title || ''}. ${dead} went quiet.`); $('#privacy').textContent = (n ? 'Project names will be visible in this image. ' : 'No project names or paths. Commit text appears only when it is as generic as “fix”. ') + 'Share the card, not this file.'; }
 $('#names-l').hidden = !!data.anonymous || !cardNames(data).length; for (const i of document.querySelectorAll('.opts input')) i.addEventListener('change', preview);
-$('#save').addEventListener('click', () => { const [f] = opt(); current.toBlob(b => { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = 'rip' + (data.period?.year ? '-' + data.period.year : '') + '-' + f + '.png'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }, 'image/png'); });
+$('#save').addEventListener('click', () => { const [f] = opt(); current.toBlob(b => { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = 'rip-' + (data.period?.kind === 'year' ? data.period.year : 'all') + (f === 'portrait' ? '-portrait' : '') + '.png'; a.click(); if ($('#names').checked) { $('#names').checked = false; preview(); } setTimeout(() => URL.revokeObjectURL(u), 5000); }, 'image/png'); });
 
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(build, 120); }); calm.addEventListener('change', () => dirty = true);
 Promise.all(['43px Jacquard24', '18.667px Jersey10', '27px Jersey15'].map(f => document.fonts.load(f))).catch(() => {}).then(() => { textCache.clear(); build(); requestAnimationFrame(frame); document.documentElement.dataset.ready = '1'; });

@@ -54,7 +54,7 @@ function traits(p) {
   else if (life < 180) shape = ['celtic', 'gothic', 'pillar', 'scroll'][r() * 4 | 0];
   else shape = ['obelisk', 'celtic', 'angel'][r() * 3 | 0];
   if (p.contributors > 1 && !['woodcross', 'nub'].includes(shape)) shape = 'twin';
-  const mat = LANG_STONE[p.language] || STONE_KEYS[hash(p.language || 'none') % STONE_KEYS.length];
+  const mat = (Object.hasOwn(LANG_STONE, String(p.language)) && LANG_STONE[p.language]) || STONE_KEYS[hash(String(p.language || 'none')) % STONE_KEYS.length];
   const size = clamp(Math.log10(commits) / 2.3, 0, 1);
   const lost = p.lines_removed != null && p.lines_added ? p.lines_removed / p.lines_added : 0;
   const offerings = [];
@@ -134,7 +134,7 @@ function drawStone(t, k = 1, over) {
     const n = noise(x * f, y * f, t.seed & 1023) * .65 + noise(x * f * 3.1, y * f * 3.1, t.seed & 511) * .35;
     let v = 3.05 + (x / w - .5) * .9 + (.42 - y / h) * 1.5 + (n - .5) * 1.5; // backlit falloff toward the soil
     if (wood) v = 2.6 + (hash2(over ? (x + (y / 16 | 0) * 37) >> 5 : x, over ? y : y >> 2, t.seed) - .5) * (over ? .7 : 1.1) + (.4 - y / h);
-    if (over) { v = wood ? (y % 16 === 15 ? 1 : 1.75 + (v - 2.6) * .5) : 1.05 + (v - 1.5) * .42; v = clamp(v, 1, wood ? 2.2 : 2.35); }
+    if (over) { v = wood ? (y % 16 === 15 ? 1 : 1.75 + (v - 2.6) * .5) : 1.05 + (v - 1.5) * .42; v = clamp(v, 1, wood ? 2.2 : 1.95); }
     const up = !at(x, y - 1), rt = !at(x + 1, y), lf = !at(x - 1, y);
     if (up) v = 6; else if (rt) v = 5.1 - y / h * 1.4; else if (!at(x, y - 2) && !wood) v += 1.2; else if (lf) v -= .5;
     if (!wood && w > 12 && !['cross', 'celtic', 'angel', 'nub', 'obelisk', 'pillar'].includes(shape)) { // carved border
