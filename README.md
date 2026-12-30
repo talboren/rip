@@ -1,4 +1,4 @@
-![Planned demo image — a pixel-art graveyard of fictional side projects](docs/images/graveyard.png)
+![A moonlit pixel-art graveyard. The sign reads: The Midnight Architect, 107 projects started, 83 went quiet.](docs/images/graveyard.png)
 
 # rip
 
@@ -7,6 +7,10 @@
 rip scans local Git repos, including the ones you never pushed. The planned year-end report draws a pixel-art graveyard for the projects that went quiet. Each headstone tells you when you started, how long you lasted and what you wrote in the last commit.
 
 **Prototype** — Today's scanner prints a text summary. The graveyard, filters and share cards below describe the [v1 design](docs/CONTRACT.md). Your repos stay where they are.
+
+[![Recording: ripgit scans a folder, then the cemetery, one inscription and the share card](docs/images/rip.webp)](docs/images/rip.mp4)
+
+The projects in every picture are fictional. The command, its output and the scan time are real.
 
 ## Install from source
 
@@ -34,6 +38,8 @@ The scan runs locally. No account, API key, telemetry or uploads. Terminal outpu
 
 The planned HTML report also runs offline. Keep the full file private. The default share card omits names, paths and identities, but may show common commit phrases such as “fix”. Check the preview before exporting.
 
+![A share card: 83 of 107 projects went quiet, median life 48 minutes](docs/images/card.png)
+
 ## Which projects get a headstone?
 
 The v1 rules count a repo as yours if you made its root commit or at least half its commits. The 2026 view covers projects whose first commit was in 2026. Silence starts at the most recent commit. Lifespan runs from first commit to last.
@@ -53,6 +59,8 @@ A single commit followed by a quiet month earns a headstone. That might also des
 
 A commit after a gap of at least 90 days counts as a resurrection.
 
+![A wooden cross and its inscription: hackathon-pivot, one commit, last words “initial commit”](docs/images/headstone.png)
+
 ## Options
 
 - **Now** — Pass one or more folder paths to scan.
@@ -69,10 +77,3 @@ For a native build, run `blood build --release -o build/ripgit`. See [Building](
 ## Built with Blood
 
 [Blood](https://blood-lang.org) is a pre-alpha programming language. The scanner uses its Git library to read local history. In the v1 design, Blood computes the statistics and the browser draws the cemetery.
-
-<!-- Capture list for launch, fictional data only
-docs/images/graveyard.png — wide full scene with year and legible totals, hero above.
-docs/images/headstone.png — selected one-commit project with dates and last words.
-docs/images/card.png — default exported card, checked for identifying details.
-Insert the close-up after classification and the card after privacy when available.
--->
