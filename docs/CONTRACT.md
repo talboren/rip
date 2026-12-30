@@ -57,13 +57,14 @@ Times are Unix seconds; `tz_min` is the author's UTC offset. Unknown = `null`, n
     "longest": "p17", "shortest": "p3", "biggest": "p88"               // project ids or null
   },
   "epitaph": { "id": "midnight-architect", "title": "The Midnight Architect",
-               "line": "39 projects began after midnight. 34 did not see spring." },
+               "line": "39 projects began after midnight. 34 have since gone quiet." },
   "insights": [ { "id": "after_midnight", "headline": "39", "text": "...", "share_safe": true } ],
   "projects": [ {
     "id": "p1", "name": "my-next-billion-dollar-idea", "path": "~/Developer/...",
     "status": "abandoned",                       // abandoned | dormant | active | young | finished
     "status_source": "rule",                     // rule | manual
-    "born": 1773500000, "died": 1773590000, "tz_min": 120,             // first / last commit
+    "born": 1773500000, "died": 1773590000, "tz_min": 120,             // your first / last commit; born and lifespan_s
+                                                                        // are null for shallow clones (all view only)
     "lifespan_s": 90000, "silent_s": 25000000,
     "commits": 7, "active_days": 2, "contributors": 1,
     "language": "TypeScript", "files": 41, "size_bytes": 180233,
@@ -78,10 +79,10 @@ Times are Unix seconds; `tz_min` is the author's UTC offset. Unknown = `null`, n
 With `--anonymous`, Blood replaces names with "Unnamed No. 12", and writes `null` for
 `path`, `first_words`, `last_words` before anything reaches the file.
 
-## Classification v1 (Product may refine in METHODOLOGY.md)
+## Classification v1 (summary; `METHODOLOGY.md` has the full rules and wins on conflict)
 
-Silence = now minus last commit. A project is the user's when they made its root commit or at
-least half of its commits. The year view covers projects *born* in that year.
+Silence = now minus the latest sign of life (use `silent_s`; do not derive it from `died`). A project is the user's when they made at least half of its
+commits, or its root commit and at least a quarter. The year view covers projects *born* in that year.
 
 1. Manual correction wins. 2. Born under 14 days ago: `young`. 3. Lived under 7 days and silent
 30+ days, or silent 90+ days: `abandoned`. 4. Silent 30+ days: `dormant`. 5. Otherwise `active`.
