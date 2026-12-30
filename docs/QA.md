@@ -8,14 +8,28 @@ Git 2.47.3; headless Chromium. Both release candidates were rebuilt from that co
 6184eb1e641f7e19cdd822ab23cfbd44015be54b48ead536bccffba5222f62ad  ripgit-macos-arm64
 ```
 
-## Verdict: ship for Linux x86-64; macOS is not verified
+## Verdict: 0.1.0 is OK to announce
 
-**Added after this test:** the project owner ran `scripts/mac-selftest.sh` with the Mac file above on an Apple silicon Mac and
-reported that it passed. Everything under this line describes the state before that.
+The released files, the installer and the live page were checked on 30 December 2026, after the launch. The files on the
+release are the two above. On Linux x86-64 everything below passes. **QA has not run anything on a Mac.** The project owner
+ran `scripts/mac-selftest.sh` with the Mac file above on an Apple silicon Mac and reported that it passed.
 
-This verdict is for the Linux file above and no other. The one open wording defect, in the README, was fixed after the test. It never held up a
-launch. **Nothing has been run on a Mac**, so the Apple silicon binary is not covered. Run `scripts/mac-selftest.sh` on
-one before calling it supported.
+One low-severity defect is open, 17, and does not hold up the announcement.
+
+### The live release and page
+
+| Area | How | Result |
+|---|---|---|
+| Release files | all three downloaded from the `v0.1.0` release | match `SHA256SUMS` and the files tested here |
+| Install command | the exact command from the README, in an empty home folder with a bare environment; then again over the first install, with `RIPGIT_VERSION=0.1.0`, and with the folder on the PATH | installs the tested binary each time |
+| Missing version | `RIPGIT_VERSION=9.9.9` | clear message, exit code 1, nothing installed |
+| Installed program | a report of the test fixtures, and `tests/selftest.sh` | works; all 64 checks pass |
+| Live page | the checks of `site/tools/check.mjs` against https://rip.tal.bo, and a visit at 1440, 1024 and 390 px | all 45 pass; no sideways scroll, errors, failed files or outside requests |
+| Copy button | clicked at all three widths, then the clipboard read | exactly the README command |
+| Links and preview | every link on the page; `og:image` | all answer 200; the image is a 1200 x 630 PNG |
+| Headers | read from the live address | the content policy, `nosniff`, referrer and permissions policies from `site/build.mjs` are served |
+| Live files | each compared with a build of the tagged commit | identical |
+| Availability | every file requested over and over for five minutes, half with a random query added | all 1,826 answered 200, each in under half a second |
 
 An earlier "ship" on commit `35bddb0` was withdrawn: the checks had missed defect 15. `tests/qa/header.cjs` now looks for it.
 
@@ -37,8 +51,9 @@ An earlier "ship" on commit `35bddb0` was withdrawn: the checks had missed defec
 | 14 | Low | The README said share cards leave out names, without saying that "Show project names" adds them | fixed after this test |
 | 15 | Medium | When the title takes two lines, the clock tower could stand behind the words under it, in the opening view and while walking | fixed |
 | 16 | Low | When the cache folder could not be used, the report went to a temporary folder with a fixed name, which another user of the machine could have made first. It now goes to a new private folder each time | fixed |
+| 17 | Low | `http://rip.tal.bo` shows the page without moving to `https`. The copy button is hidden there, and someone on the same network could change the install command shown. Links with `https` are not affected | **open** |
 
-## What ran
+## What ran before the release
 
 | Area | How | Result |
 |---|---|---|
@@ -69,12 +84,11 @@ secrets, keys and private details, with planted examples to prove the search wor
 
 ## Not tested
 
-- **macOS: nothing.** The Apple silicon binary, its signature, the installer on a Mac and opening Safari have not been run.
-- A real GitHub release: there is none yet, so the installer has only met a local server.
+- **macOS, by QA: nothing.** The self-test result is the owner's. The installer on a Mac and opening Safari have no recorded result.
 - Firefox, Safari and real phones. Touch was simulated in Chromium.
 - A clean machine, a first run after a restart, network drives, and Linux on ARM.
 - Screen readers. Labels and focus order were checked, not listened to.
-- The landing page on its real address. It is not deployed.
+- The live page from other countries or networks: every request came from one place.
 
 ## Run it again
 
