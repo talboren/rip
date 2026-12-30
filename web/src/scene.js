@@ -63,6 +63,9 @@ function pixText(str, font, col) { const key = font + '|' + str + '|' + col; let
   const im = g.getImageData(0, 0, c.width, c.height), p = new Px(c.width, c.height); let x0 = w, x1 = 0, y0 = 999, y1 = 0; for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) if (im.data[(y * p.w + x) * 4 + 3] > 127) { p.set(x, y, col); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const q = new Px(Math.max(1, x1 - x0 + 1), Math.max(1, y1 - y0 + 1)); for (let y = 0; y < q.h; y++) for (let x = 0; x < q.w; x++) if (p.a(x + x0, y + y0)) q.set(x, y, col); q.base = size - y0; if (textCache.size > 400) textCache.clear(); textCache.set(key, q); return q; }
 
+// a few words per board, so it makes sense before anyone touches it
+const BOARD = { rebound: ['replaced', 'within a day'], second_week: ['got past', 'the first week'], january: ['never saw', 'February'], final_words: ['said it was', 'final'], one_commit: ['one commit', 'only'], long_gap: ['of silence,', 'then a commit'], weekend_only: ['weekends', 'only'], readme_only: ['just a', 'README'], older_deaths: ['older ones', 'went quiet too'], after_midnight: ['began after', 'midnight'] };
+function boardLines(id, S) { if (id === 'last_words') { const l = S.common_last; return l && l.generic === true && String(l.text).length < 20 ? ['last words:', '“' + l.text + '”'] : ['had the same', 'last words']; } return Object.hasOwn(BOARD, id) ? BOARD[id] : []; }
 function paintLandmark(ins, S) { // statistics as things you walk past
   const R = STONES.marble, id = ins.id || '';
   if (id === 'after_midnight' || id === 'peak_hour') { const B = STONES.slate, p = new Px(38, 88); // clock tower
@@ -77,10 +80,12 @@ function paintLandmark(ins, S) { // statistics as things you walk past
     p.rect(25, 24, 16, 26, C.ink); p.rect(26, 23, 14, 1, C.ink); for (let x = 27; x < 40; x += 3) p.rect(x, 25, 1, 25, WOOD[3]); p.rect(26, 36, 14, 1, WOOD[3]); p.rect(31, 30, 3, 5, GOLD[2]); p.rect(32, 31, 2, 3, GOLD[4]); p.rect(1, 50, 64, 3, R[3]); p.rect(1, 50, 64, 1, R[6]); p.rect(0, 53, 66, 4, R[2]); p.rect(0, 53, 66, 1, R[5]);
     p.foot = { x: 33, y: 56, w: 62, h: 52, ox: 2, oy: 4, sw: 62, sh: 53 }; return p; }
   // everything else is a painted board
-  const label = String(ins.headline ?? '').slice(0, 14), tx = pixText(label, '18.667px Jersey10', WOOD[0]), w = Math.max(30, tx.w + 14), p = new Px(w + 4, 42);
-  p.rect(6, 6, 3, 34, WOOD[2]); p.rect(8, 6, 1, 34, WOOD[4]); p.rect(w - 6, 6, 3, 34, WOOD[2]); p.rect(w - 4, 6, 1, 34, WOOD[4]);
-  for (let y = 4; y < 25; y++) for (let x = 1; x < w; x++) p.set(x, y, y === 4 ? hex('#e2bd8a') : y === 14 || y === 24 ? WOOD[2] : x > w - 2 ? WOOD[5] : WOOD[hash2(x >> 3, y, 4) > .72 ? 3 : 4]); p.blit(tx, Math.round((w - tx.w) / 2), Math.round(14.5 - tx.h / 2));
-  p.foot = { x: w / 2, y: 39, w, h: 36, ox: 1, oy: 4, sw: w, sh: 35 }; return p;
+  const head = pixText(String(ins.headline ?? '').slice(0, 14), '18.667px Jersey10', C.ink), notes = boardLines(id, S).map(l => pixText(l, '8px Tiny5', C.ink));
+  const w = Math.max(34, head.w + 14, ...notes.map(n => n.w + 10)), bh = notes.length ? 19 + notes.length * 8 : 21, p = new Px(w + 4, bh + 16);
+  for (const x of [7, w - 8]) { p.rect(x, 6, 3, bh + 8, WOOD[2]); p.rect(x + 2, 6, 1, bh + 8, WOOD[4]); }
+  for (let y = 4; y < 4 + bh; y++) for (let x = 1; x < w; x++) p.set(x, y, y === 4 ? hex('#e2bd8a') : y === 3 + bh || (notes.length ? y === 20 : y === 14) ? WOOD[2] : x > w - 2 ? hex('#d9b080') : !notes.length && hash2(x >> 3, y, 4) > .8 ? WOOD[4] : WOOD[5]);
+  p.blit(head, Math.round((w - head.w) / 2), notes.length ? 8 : Math.round(14.5 - head.h / 2)); notes.forEach((n, i) => p.blit(n, Math.round((w - n.w) / 2), 28 + i * 8 - n.base));
+  p.foot = { x: w / 2, y: bh + 13, w, h: bh + 10, ox: 1, oy: 4, sw: w, sh: bh + 9 }; return p;
 }
 function paintLantern() { const p = new Px(11, 34); p.rect(2, 4, 1, 29, C.K || WOOD[0]); p.rect(3, 4, 1, 29, STONES.slate[3]); p.rect(3, 4, 6, 1, STONES.slate[4]); p.rect(1, 31, 4, 2, STONES.slate[1]); p.rect(8, 5, 1, 2, STONES.slate[2]); p.rect(6, 7, 5, 1, STONES.slate[2]); p.rect(6, 8, 5, 6, STONES.slate[0]); p.rect(7, 8, 3, 6, GOLD[2]); p.rect(8, 9, 1, 4, GOLD[4]); p.rect(6, 14, 5, 1, STONES.slate[2]); return p; }
 
@@ -106,19 +111,19 @@ class Scene {
     const make = (kind, ref, px) => ({ kind, ref, px, w: px.foot.w });
     const put = (it, r) => { it.row = r; r.items.push(it); r.need += it.w + gap; };
     const est = Math.max(0, N * 30 / R - W); const cap = r => W + est * r.p;
-    const marks = o.noMarks ? [] : (this.data.insights || []).slice(0, Math.min(11, Math.floor((N + 4) / 9)));
+    const marks = o.noMarks ? [] : (this.data.insights || []).slice(0, Math.min(11, Math.floor((N + 14) / 12)));
     if (!o.noMarks && N > 9 && S.peak_hour != null && (S.commits_total ?? 0) >= 10 && !marks.some(m => m.id === 'after_midnight')) { const h = S.peak_hour, t = (h % 12 || 12) + (h < 12 ? ' am' : ' pm'); marks.push({ id: 'peak_hour', headline: t, text: `The clock stopped at ${t}, the hour you committed most.` }); }
     const tower = marks.findIndex(m => m.id === 'peak_hour' || m.id === 'after_midnight'), clock = tower < 0 ? null : marks.splice(tower, 1)[0], clockAt = Math.floor(Math.min(N * .5, .43 * W * R / 30));
     const every = N / (marks.length + .4) || 1; let mi = 0;
     const board = i => rows[R < 4 ? 1 : 1 + (i * 2 + 1) % (R - 2)] || rows[0];
     dead.forEach((d, i) => {
-      if (mi < marks.length && i >= (mi + .45) * every) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 50 ? rows[Math.min(1, R - 1)] : board(mi)); mi++; }
+      if (mi < marks.length && i >= (mi + .45) * every) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 56 ? rows[Math.min(1, R - 1)] : board(mi)); mi++; }
       if (clock && i === clockAt) put(make('mark', clock, paintLandmark(clock, S)), rows[Math.min(1, R - 1)]);
       const t = traits(d); if (d.id === S.longest && ['round', 'gothic', 'pillar', 'scroll', 'celtic', 'obelisk'].includes(t.shape)) t.shape = 'angel';
       let r = rows[0], bestV = 1e9; const pool = N <= 2 ? [rows[Math.max(0, R - 2)]] : N <= 8 ? rows.filter((_, q) => q % 2 === (R - 1) % 2) : rows; for (const q of pool) { const v = (q.need + 20) / cap(q) + hash2(i, q.i, 77) * .05; if (v < bestV) { bestV = v; r = q; } }
       const it = make('stone', d, drawStone(t, r.k)); it.t = t; put(it, r);
     });
-    for (; mi < marks.length; mi++) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 50 ? rows[0] : board(mi)); }
+    for (; mi < marks.length; mi++) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 56 ? rows[0] : board(mi)); }
     if (!N && !o.card) put(make('mark', { id: 'vacancy', headline: 'Vacancy', text: 'Nothing here has gone quiet. The plots are dug and waiting.' }, paintLandmark({ headline: 'Vacancy' }, S)), rows[Math.max(0, R - 2)]);
     if (N <= 2) this.pits = [[.3, R - 1], [.62, R - 1], [.16, R - 3]].filter(([, i], q) => i >= 0 && (!live.length || !q));
     const needA = rows.map(r => r.need); rows.forEach(r => { r.nA = r.items.length; r.need = 0; });

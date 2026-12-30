@@ -33,10 +33,10 @@ What A borrows: the one big moon and the blackletter from C, and stone thickness
 |---|---|---|
 | The sky | Epitaph, its line, and the counts. It becomes the month as you walk, then "The living" | `report-1440.png`, `report-1024.png`, `report-390.png` |
 | The graves | One stone per abandoned project, in the order they went quiet | `inscription-1440.png`, `inscription-390.png` |
-| Landmarks | One wooden board per insight. The clock tower shows the peak hour. The crypt belongs to the top language | `report-1440.png` |
+| Landmarks | Wooden boards, each with a number and a short label, for the insights that fit. The clock tower shows the peak hour. The crypt belongs to the top language | `report-1440.png` |
 | Past the gate | Active projects are trees in leaf, dormant ones bare trees, young ones staked saplings, finished ones a lit column | `garden-1440.png` |
 | How we decide | Rules from the data, and how to read a stone | `how-1440.png` |
-| Cards | 1600 x 900 and 1080 x 1350 | `card-landscape.png`, `card-portrait.png` |
+| Cards | 1600 x 900 and 1080 x 1350, with "83 of 107 projects went quiet", the median and the repo address | `card-landscape.png`, `card-portrait.png` |
 
 ## How a record becomes a stone
 
@@ -64,6 +64,6 @@ The same project always gets the same stone (`traits()` in `web/src/art.js`).
 
 ## Checked
 
-In headless Chromium on Linux: 0, 1, 5, 30, 107 and 400 stones, all-null and hostile strings, unreadable data, three widths.
+In headless Chromium on Linux: 0, 1, 5, 30, 107 and 400 stones, cards at 500 px wide with 1 to 1,304 quiet projects, all-null and hostile strings, unreadable data, three widths.
 With 400 stones and continuous walking it held 60 fps, with a median of 0.3 ms of script per frame.
 Not checked: Safari, Firefox, a physical phone, or a screen reader.

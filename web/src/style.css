@@ -1,6 +1,7 @@
 @font-face{font-family:Jacquard24;src:url(__F_jacquard24__) format("woff2")}
 @font-face{font-family:Jersey10;src:url(__F_jersey10__) format("woff2")}
 @font-face{font-family:Jersey15;src:url(__F_jersey15__) format("woff2")}
+@font-face{font-family:Tiny5;src:url(__F_tiny5__) format("woff2")}
 :root{--bone:#f6ecd2;--dim:#c9c2e6;--night:#0a0920;--panel:#14122e;--line:#4e4680;--lamp:#ffd070;--s:3px;--small:18.667px/24px Jersey10,ui-monospace,Menlo,Consolas,monospace;--big:27px/30px Jersey15,ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
