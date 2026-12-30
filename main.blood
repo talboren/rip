@@ -68,6 +68,11 @@ priv fn open_all(found: Vec<Found>, home: str, mut skips: Skips) -> Vec<Candidat
     out
 }
 
+priv fn has_newer(rest: Vec<Body>, year: i64) -> bool {
+    for b in rest { if (born_year(b) ?? year) > year { return true } }
+    false
+}
+
 priv fn progress(done: u64, total: u64) needs { std.sys.Stdio } {
     std.sys.Stdio.write_err_bytes("\r  Reading $done of $total") ?? ()
 }
@@ -276,7 +281,8 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
     save(target, fill_page(PAGE, json))?
     let extras = Extras {
         report_path: clean(tilde(target, home), 400), broken: if o.anonymous { [] } else { skips.broken.clone() },
-        folders_unreadable: search.unreadable, older: rest.len(),
+        folders_unreadable: search.unreadable, elsewhen: rest.len(),
+        newer: has_newer(rest, year ?? 0),
     }
     say(render(report, extras, columns(), use_color()))
     if !o.no_open && std.sys.Stdio.is_tty(1) { let _ = open_browser(target) }

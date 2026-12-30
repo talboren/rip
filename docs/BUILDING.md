@@ -9,3 +9,23 @@ Blood **0.0.27** (pinned in `package.blood`), Clang 19, lld 19.
   Zig 0.17.1, run through `scripts/normalize_tbd.py` (lld 19 rejects the `arm64e.x1` target). lld ad-hoc signs it.
 
 Verification status: Linux x86-64 runs. The macOS arm64 binary links and is signed, **but has not been run on a Mac yet**.
+
+## The report page
+
+`page.blood` is generated from `web/report.html`. After changing the page run `scripts/embed.sh`; `scripts/embed.sh --check` fails if it is stale.
+
+## Tests
+
+| Command | What it covers |
+|---|---|
+| `blood check && blood lint && blood test` | Types, lints and unit tests. Required before every merge |
+| `tests/selftest.sh BINARY` | A finished binary against about 60 generated repositories: the worked examples of the methodology, broken and unsupported formats, hostile names, privacy, exit codes, and that nothing in a repository changes |
+| `scripts/fixtures.sh DIR`, then `tests/crosscheck.py BINARY DIR/code` | Every number against real `git`. Set `HOME=DIR/home` and `RIPGIT_NOW=1798718400` |
+| `tests/install_test.sh LINUX_BINARY` | `install.sh` against a local file server. A real GitHub release is untested: there is none yet |
+| `scripts/mac-selftest.sh BINARY` | For an Apple silicon Mac: signature, then the same self-test |
+
+`RIPGIT_NOW` sets the current time in Unix seconds, for tests.
+
+## Release files
+
+`install.sh` expects `ripgit-linux-x86_64`, `ripgit-macos-arm64` and `SHA256SUMS` (from `sha256sum ripgit-* > SHA256SUMS`) in a GitHub release tagged `v0.1.0`.

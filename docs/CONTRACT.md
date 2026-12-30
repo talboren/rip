@@ -76,6 +76,9 @@ Times are Unix seconds; `tz_min` is the author's UTC offset. Unknown = `null`, n
 }
 ```
 
+`scan.skipped` reasons are listed in `METHODOLOGY.md`, plus those for repositories that can't be read: `corrupt`, `unsupported_format`,
+`unsupported_reftable`, `unsupported_pack_index` and `unsupported_multi_pack_index`. The page shows an unknown reason as plain words.
+
 With `--anonymous`, Blood replaces names with "Unnamed No. 12", and writes `null` for
 `path`, `first_words`, `last_words` before anything reaches the file.
 
