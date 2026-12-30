@@ -7,7 +7,9 @@ pub struct Extras {
     pub broken: Vec<str> = []
     pub folders_unreadable: u64 = 0
     /// Projects of the user born outside the period.
-    pub older: u64 = 0
+    pub elsewhen: u64 = 0
+    /// Some of those are younger than the period.
+    pub newer: bool = false
 }
 
 priv struct Pen { priv out: str = "", priv color: bool }
@@ -158,8 +160,9 @@ pub fn render(r: Report, x: Extras, columns: u64, color: bool) -> str {
     }
     if !r.insights.is_empty() { p.line("") }
 
-    if s.started == 0 && x.older > 0 {
-        p.line("  ${count_of(x.older, "older project")} ${if x.older == 1 { "is" } else { "are" }} waiting. Try: ripgit --all-time")
+    if s.started == 0 && x.elsewhen > 0 {
+        let who = if x.newer { "${count_of(x.elsewhen, "project")} from other years" } else { count_of(x.elsewhen, "older project") }
+        for l in wrap("$who ${if x.elsewhen == 1 { "is" } else { "are" }} waiting. Try: ripgit --all-time", w - 2) { p.line("  $l") }
         p.line("")
     }
     let left: u64 = 0

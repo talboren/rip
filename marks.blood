@@ -39,7 +39,7 @@ pub fn load_marks(dir: str) -> Marks needs { std.sys.Fs } fails { BadMarks } {
 
 pub fn save_marks(dir: str, m: Marks) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
-    std.sys.Fs.write(std.path.join(dir, "marks.json"), std.bytes.of_str(std.text.concat(std.json.encode(m), "\n")))?
+    std.sys.Fs.write_atomic(std.path.join(dir, "marks.json"), std.bytes.of_str(std.text.concat(std.json.encode(m), "\n")).view_of())?
 }
 
 /// The status set for a project, or "".

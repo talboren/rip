@@ -25,4 +25,5 @@ jobs:
       - run: blood check
       - run: blood build --release -o build/ripgit
         env: { BLOOD_CPU: "${{ runner.os == 'Linux' && 'generic' || '' }}" }
-      - run: file build/ripgit && ./build/ripgit .
+      - run: blood lint && blood test
+      - run: tests/selftest.sh build/ripgit

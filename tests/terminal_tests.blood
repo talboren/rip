@@ -30,3 +30,11 @@ test "wrapping keeps every word" {
     assert wrap("one two three", 7) == ["one two", "three"]
     assert wrap("", 7).is_empty()
 }
+
+test "an empty year says which way to look" {
+    let r = sample()
+    r.summary.started = 0
+    r.summary.abandoned = 0
+    assert render(r, Extras { elsewhen: 3 }, 80, false).contains("3 older projects are waiting")
+    assert render(r, Extras { elsewhen: 1, newer: true }, 80, false).contains("1 project from other years is waiting")
+}
