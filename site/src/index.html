@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>rip: a pixel-art graveyard for your side projects</title>
+<meta name="description" content="See which of your 2026 side projects went quiet. Turn local Git history into a pixel-art graveyard, including the repos you never pushed.">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0920">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Here lie the projects you were definitely going to finish.">
+<meta property="og:description" content="Turn local Git history into a pixel-art graveyard, including the repos you never pushed.">
+<meta property="og:image" content="__URL__og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A moonlit pixel-art graveyard full of headstones for fictional side projects.">
+<meta name="twitter:card" content="summary_large_image">
+__CANONICAL__<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch-icon.png">
+<link rel="preload" href="fonts/jacquard24.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="rip.css">
+<script src="rip.js" defer></script>
+</head>
+<body>
+<!-- The cemetery markup comes from web/src/index.html. See site/build.mjs. -->
+<div id="stage">
+__STAGE__
+</div>
+__DIALOGS__
+<div id="below">
+<canvas id="earth" aria-hidden="true"></canvas>
+
+<section id="run" aria-labelledby="run-t">
+  <div class="text" data-dig>
+    <h2 id="run-t">One command digs it all up.</h2>
+    <p>Point <code>ripgit</code> at the folder where your projects live. It finds every Git repo inside, works out which ones are yours, and checks when you last came back.</p>
+    <p>You get a summary in the terminal and the cemetery above as a single HTML file.</p>
+    <p class="dim">This is real output. The projects are fictional, the last words regrettably plausible.</p>
+  </div>
+  <div class="term" data-dig role="group" aria-label="Example terminal output" tabindex="0">
+    <pre class="wide">__TERM84__</pre>
+    <pre class="slim">__TERM44__</pre>
+  </div>
+</section>
+
+<section id="rules" aria-labelledby="rules-t">
+  <div class="text" data-dig>
+    <h2 id="rules-t">What counts as dead?</h2>
+    <p>A project goes in the ground after 90 days without a commit. If the time from first commit to last was under a week, 30 quiet days will do.</p>
+    <p>Sometimes that means you finished it. Git can’t tell. You can: mark it finished and it leaves the graveyard.</p>
+    <p><a href="https://github.com/talboren/rip/blob/main/docs/METHODOLOGY.md">Read the rules</a></p>
+  </div>
+  <ul id="buried" data-dig aria-label="Last words of four fictional projects">__BURIED__</ul>
+</section>
+
+<section id="privacy-note" aria-labelledby="privacy-t">
+  <div class="text" data-dig>
+    <h2 id="privacy-t">Even the embarrassing ones stay here.</h2>
+    <p>The scan and the report run on your machine. No account, API key, telemetry or uploads.</p>
+    <p>The full report can include folder paths and commit messages, so keep that file private. The share card leaves out project names and paths unless you ask for names.</p>
+    <p class="dim">This page has no trackers either.</p>
+  </div>
+</section>
+
+<section id="install" aria-labelledby="install-t" tabindex="-1">
+  <div class="text" data-dig>
+    <h2 id="install-t">Install rip</h2>
+    <p class="notice"><b>Not live yet.</b> This command starts working when the first release is out. Until then, <a href="https://github.com/talboren/rip/blob/main/docs/BUILDING.md">build it from source</a>.</p>
+    <div class="cmd"><code id="cmd">curl -fsSL https://raw.githubusercontent.com/talboren/rip/main/install.sh | sh</code><button type="button" id="copy" class="plain" hidden>Copy</button></div>
+    <p>Then point it at your projects folder:</p>
+    <div class="cmd"><code>ripgit ~/Developer</code></div>
+    <p>The command is <code>ripgit</code>. The shorter name belongs to a tool that deletes files.</p>
+    <p class="dim">For Linux on x86-64 and Macs with Apple silicon. The Mac build hasn’t been run on a Mac yet.</p>
+    <p class="vh" id="copied" role="status"></p>
+  </div>
+</section>
+
+<footer>
+  <div data-dig><p><b>rip</b></p>
+  <p><a href="https://github.com/talboren/rip">View on GitHub</a></p>
+  <p>Built with <a href="https://blood-lang.org">Blood</a>, a pre-alpha programming language.</p></div>
+</footer>
+</div>
+</body>
+</html>

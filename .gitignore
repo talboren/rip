@@ -4,3 +4,4 @@
 node_modules/
 /ripgit
 .DS_Store
+/site/dist/
