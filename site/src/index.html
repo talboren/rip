@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>rip: a pixel-art graveyard for your side projects</title>
+<title>rip — A pixel-art graveyard for your side projects</title>
 <meta name="description" content="See which of your 2026 side projects went quiet. Turn local Git history into a pixel-art graveyard, including the repos you never pushed.">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
@@ -47,7 +47,7 @@ __DIALOGS__
 <section id="rules" aria-labelledby="rules-t">
   <div class="text" data-dig>
     <h2 id="rules-t">What counts as dead?</h2>
-    <p>A project goes in the ground after 90 days without a commit. If the time from first commit to last was under a week, 30 quiet days will do.</p>
+    <p>A project goes in the ground after 90 days without human Git activity. If the time from your first commit to your last was under a week, 30 quiet days will do.</p>
     <p>Sometimes that means you finished it. Git can’t tell. You can: mark it finished and it leaves the graveyard.</p>
     <p><a href="https://github.com/talboren/rip/blob/main/docs/METHODOLOGY.md">Read the rules</a></p>
   </div>
@@ -58,7 +58,8 @@ __DIALOGS__
   <div class="text" data-dig>
     <h2 id="privacy-t">Even the embarrassing ones stay here.</h2>
     <p>The scan and the report run on your machine. No account, API key, telemetry or uploads.</p>
-    <p>The full report can include folder paths and commit messages, so keep that file private. The share card leaves out project names and paths unless you ask for names.</p>
+    <p>The full report can include folder paths and commit messages, so keep that file private. Use <code>--anonymous</code> to omit project names, paths and commit messages from it.</p>
+    <p>The share card leaves out project names unless you ask for them, and never shows paths.</p>
     <p class="dim">This page has no trackers either.</p>
   </div>
 </section>
@@ -66,12 +67,12 @@ __DIALOGS__
 <section id="install" aria-labelledby="install-t" tabindex="-1">
   <div class="text" data-dig>
     <h2 id="install-t">Install rip</h2>
-    <p class="notice"><b>Not live yet.</b> This command starts working when the first release is out. Until then, <a href="https://github.com/talboren/rip/blob/main/docs/BUILDING.md">build it from source</a>.</p>
+    <p class="notice"><b>Not live yet.</b> The one-line installer goes live with the first release. Until then, <a href="https://github.com/talboren/rip/blob/main/docs/BUILDING.md">build it from source</a>.</p>
     <div class="cmd"><code id="cmd">curl -fsSL https://raw.githubusercontent.com/talboren/rip/main/install.sh | sh</code><button type="button" id="copy" class="plain" hidden>Copy</button></div>
-    <p>Then point it at your projects folder:</p>
+    <p>It installs to <code>~/.local/bin</code>. Add that folder to your PATH, then run it on your projects folder:</p>
     <div class="cmd"><code>ripgit ~/Developer</code></div>
     <p>The command is <code>ripgit</code>. The shorter name belongs to a tool that deletes files.</p>
-    <p class="dim">For Linux on x86-64 and Macs with Apple silicon. The Mac build hasn’t been run on a Mac yet.</p>
+    <p class="dim">Tested on Linux x86-64. The Apple silicon build is for macOS 15 or later and has not yet run on a Mac.</p>
     <p class="vh" id="copied" role="status"></p>
   </div>
 </section>

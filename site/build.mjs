@@ -42,7 +42,7 @@ const demo = JSON.parse(read('../web/demo-data.json')), shell = read('../web/src
 let stage = between(shell, '<canvas id="world"', '<dialog id="how"'); const dialogs = between(shell, '<dialog id="how"', '<noscript>');
 stage = swap(stage, '<span id="period"></span>', '<span id="period">Fictional repos. Familiar last words.</span>');
 stage = swap(stage, '<h1 id="title"></h1>', '<h1 id="title">Here lie the projects <span>you were definitely going to finish.</span></h1>');
-stage = swap(stage, '<p id="line" class="say"></p>', '<p id="line" class="say">rip scans local Git repos and draws a <span class="nb">pixel-art</span> graveyard for the projects that went quiet. Pick a headstone to read the last commit.</p>');
+stage = swap(stage, '<p id="line" class="say"></p>', '<p id="line" class="say">rip scans local Git repos and draws a <span class="nb">pixel-art</span> graveyard for the projects that went quiet. Pick a headstone to read your last commit subject.</p>');
 stage = swap(stage, '<p id="facts" class="say"></p>', '<p id="facts" class="say"><a class="go" href="#install">Install rip</a> <a href="https://github.com/talboren/rip">View on GitHub</a></p>');
 stage = swap(stage, 'aria-label="Report"', 'aria-label="Demo cemetery"');
 stage += '<noscript><p class="fail">The cemetery is drawn with JavaScript. The rest of this page works without it.</p></noscript>\n<script type="application/json" id="rip-data">' + JSON.stringify(demo).replace(/</g, '\\u003c') + '</script>';
