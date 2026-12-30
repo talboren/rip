@@ -111,6 +111,10 @@ want twins twin-a 'status:"finished"'
 want twins twin-b "$A" 'status_source:"rule"'
 "$bin" mark "$code/twin-b" clear > /dev/null; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/twins"
 want twins twin-a 'status:"finished"'
+"$bin" mark "$code/worktrees" finished > /dev/null; "$bin" mark "$code/worktrees-feature" finished > /dev/null; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/trees"
+want trees worktrees 'status:"finished"'
+"$bin" mark "$code/worktrees-feature" clear > /dev/null; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/trees"
+want trees worktrees 'status_source:"rule"'
 if [ -d "$code/$(printf 'caf\351')" ]; then
     skipped unsupported_name 1
     check "folders with unreadable names are mentioned" grep -q "1 folder skipped with a name" "$tmp/term"
@@ -119,6 +123,10 @@ code_of() { "$@" > /dev/null 2>&1; echo $?; }
 check "wrong usage exits 2" [ "$(code_of "$bin" --nonsense)" = 2 ]
 check "a missing folder exits 1" [ "$(code_of "$bin" "$tmp/nowhere")" = 1 ]
 check "--output inside a repository is refused" [ "$(code_of "$bin" "$code" --no-open --output "$code/01-single/r.html")" = 1 ]
+# With the cache inside a scanned repository the report goes to a temporary folder. Someone else may have made one first.
+mkdir -p "$tmp/shared/rip-report"; chmod 777 "$tmp/shared/rip-report"
+for run in 1 2; do XDG_CACHE_HOME="$code/01-single" TMPDIR="$tmp/shared" "$bin" "$code" --no-open > /dev/null 2>&1; done
+check "a temporary report goes to a new private folder each time" sh -c '[ -z "$(ls "$1/rip-report")" ] && [ "$(ls -ld "$1"/rip-report-* | grep -c "^drwx------")" = 2 ] && [ "$(ls "$1"/rip-report-*/rip-*.html | wc -l)" -eq 2 ]' - "$tmp/shared"
 check "no Git identity exits 1 and explains --author" sh -c 'HOME=$2/none "$1" "$2/fx/elsewhere" --json 2>&1 | grep -q -- "--author"' - "$bin" "$tmp"
 check "no repository was changed" [ "$before" = "$(state)" ]
 mv "$code/twin-a" "$code/twin-moved"; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/twins"; mv "$code/twin-moved" "$code/twin-a"

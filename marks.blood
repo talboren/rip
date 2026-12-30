@@ -1,8 +1,9 @@
 namespace ripgit
 
-/// A correction made with `ripgit mark`. It belongs to the folder it was made in. If that folder
-/// has moved, it follows the newest commit it had then: projects from one template share a root,
-/// but not that.
+/// A correction made with `ripgit mark`. It belongs to the repository it was made in, whichever
+/// linked worktree that was; `path` is its `owner_of` (older marks: the folder itself). If that
+/// has moved, the mark follows the newest commit it had then: projects from one template share a
+/// root, but not that.
 @derive(std.Json)
 pub struct Mark {
     pub path: str
@@ -49,6 +50,9 @@ pub fn Mark.within(k: Mark, h: History) -> bool {
     if tip is .Some(oid) { holds(h.ids, prefix(oid)) } else { false }
 }
 
+/// Whether `k` was made in the repository `h` was read from.
+pub fn Mark.names(k: Mark, h: History) -> bool { k.path == h.path || (!h.owner.is_empty() && k.path == h.owner) }
+
 /// The status set for each group of clones, or "". `gone` says that a marked folder no
 /// longer exists; its mark then moves to the one project that has its commit, if only one does.
 pub fn Marks.assign(m: Marks, hs: Vec<History>, groups: Vec<Vec<u64>>, gone: Vec<bool>) -> Vec<str> {
@@ -56,7 +60,7 @@ pub fn Marks.assign(m: Marks, hs: Vec<History>, groups: Vec<Vec<u64>>, gone: Vec
     let settled: Vec<bool> = Vec.filled(groups.len(), false)
     for i in 0..m.marks.len() {
         for g in 0..groups.len() {
-            for r in groups[g] { if hs[r].path == m.marks[i].path { out[g] = m.marks[i].status.clone(); settled[g] = true } }
+            for r in groups[g] { if m.marks[i].names(hs[r]) { out[g] = m.marks[i].status.clone(); settled[g] = true } }
         }
     }
     for i in 0..m.marks.len() {
