@@ -123,4 +123,4 @@ $('#names-l').hidden = !!data.anonymous || !cardNames(data).length; for (const i
 $('#save').addEventListener('click', () => { const [f] = opt(); current.toBlob(b => { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = 'rip-' + (data.period?.kind === 'year' ? data.period.year : 'all') + (f === 'portrait' ? '-portrait' : '') + '.png'; a.click(); if ($('#names').checked) { $('#names').checked = false; preview(); } setTimeout(() => URL.revokeObjectURL(u), 5000); }, 'image/png'); });
 
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(build, 120); }); calm.addEventListener('change', () => dirty = true);
-Promise.all(['43px Jacquard24', '18.667px Jersey10', '27px Jersey15'].map(f => document.fonts.load(f))).catch(() => {}).then(() => { textCache.clear(); build(); requestAnimationFrame(frame); document.documentElement.dataset.ready = '1'; });
+Promise.all(['43px Jacquard24', '18.667px Jersey10', '27px Jersey15', '8px Tiny5'].map(f => document.fonts.load(f))).catch(() => {}).then(() => { textCache.clear(); build(); requestAnimationFrame(frame); document.documentElement.dataset.ready = '1'; });
