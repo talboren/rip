@@ -25,7 +25,7 @@ running on it (load average 3 to 4), so expect some noise.
   `posix_fadvise(DONTNEED)`. Folder listings and inodes stay cached, because clearing those needs root. A first run after a
   restart is slower than this column. We have not measured that.
 - **1 core:** the same warm run pinned to one core. Threads make it 2.6 to 5.1 times faster here.
-- **Mac:** not measured. The binary has not run on a Mac.
+- **Mac:** not measured.
 
 ```sh
 bench/make_repos.py /tmp/b100 100 7; bench/make_repos.py /tmp/b500 500 1; bench/make_repos.py /tmp/b1000 1000 3

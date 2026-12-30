@@ -45,7 +45,6 @@ code{font:.72em/1.4 var(--mono);color:#fffbe8;font-variant-ligatures:none}
 .cmd{display:flex;align-items:stretch;gap:12px;margin:0 0 20px}
 .cmd code{flex:0 1 auto;min-width:0;background:#0d0b1e;box-shadow:inset 0 0 0 3px #4e4680;padding:12px 18px;font-size:16px;line-height:24px;overflow-wrap:anywhere}
 .cmd code::before{content:"$ ";color:#9a92c0}
-.notice b{color:var(--lamp);font-weight:400}
 #below>footer{margin-top:180px;padding-bottom:56px}
 #below>footer p{margin-bottom:8px}
 #below>footer b{font:43px/43px Jacquard24,serif;color:var(--lamp)}

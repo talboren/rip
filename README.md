@@ -6,9 +6,11 @@
 
 rip turns your local Git history into a pixel-art graveyard where you can pick a headstone and read your last commit subject, even for projects you never pushed.
 
+**[Walk through an example graveyard](https://rip.tal.bo)**
+
 ## Install
 
-**Available after the first release.** The [installer](install.sh) downloads the latest binary to `~/.local/bin`. Add that directory to your PATH.
+For Apple silicon Macs (macOS 15 or later) and Linux x86-64. The [installer](install.sh) checks the download and puts it in `~/.local/bin`. Add that directory to your PATH.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/talboren/rip/main/install.sh | sh
@@ -24,7 +26,7 @@ Replace `~/Developer` with your projects folder. The command is **ripgit**. The 
 
 You get a terminal summary and a self-contained HTML report. ripgit tries to open it in your browser and prints the file location.
 
-### Build from source today
+### Build from source
 
 From the repository root with Blood 0.0.27, Clang 19 and lld 19, run
 
@@ -33,7 +35,7 @@ blood build --release -o build/ripgit
 ./build/ripgit ~/Developer
 ```
 
-Linux x86-64 has been tested. The Apple silicon binary targets macOS 15 or later. It has been built but has yet to run on a Mac. See [build instructions](docs/BUILDING.md).
+See [build instructions](docs/BUILDING.md).
 
 [![Recording: ripgit scans a folder, then the cemetery, one inscription and the share card](docs/images/rip.webp)](docs/images/rip.mp4)
 

@@ -8,7 +8,7 @@ Blood **0.0.27** (pinned in `package.blood`), Clang 19, lld 19.
   `--target=arm64-apple-macos15.0 -isysroot <sdk> -fuse-ld=lld`. `<sdk>/usr/lib/libSystem.tbd` comes from
   Zig 0.17.1, run through `scripts/normalize_tbd.py` (lld 19 rejects the `arm64e.x1` target). lld ad-hoc signs it.
 
-Verification status: Linux x86-64 runs. The macOS arm64 binary links and is signed, **but has not been run on a Mac yet**.
+Verification status: Linux x86-64 runs. The 0.1.0 macOS arm64 binary passed `scripts/mac-selftest.sh` on an Apple silicon Mac.
 
 ## The report page
 
@@ -23,7 +23,7 @@ Verification status: Linux x86-64 runs. The macOS arm64 binary links and is sign
 | `node tests/signboards.mjs [DATASETS] [SEED]` | The report page: every signboard stays readable from everywhere on the walk, over random cemeteries at 1440, 1024 and 390 px, and nothing reaches into the title for any epitaph. Needs Playwright with Chromium. 60 datasets take about a minute |
 | `node tests/cards.mjs` | The share cards: the last words on the stone are fully visible for every generic message, on both cards. Needs Playwright with Chromium |
 | `scripts/fixtures.sh DIR`, then `tests/crosscheck.py BINARY DIR/code` | Every number against real `git`. Set `HOME=DIR/home` and `RIPGIT_NOW=1798718400` |
-| `tests/install_test.sh LINUX_BINARY` | `install.sh` against a local file server. A real GitHub release is untested: there is none yet |
+| `tests/install_test.sh LINUX_BINARY` | `install.sh` against a local file server. Not a real GitHub release |
 | `scripts/mac-selftest.sh BINARY` | For an Apple silicon Mac: signature, then the same self-test |
 
 `RIPGIT_NOW` sets the current time in Unix seconds, for tests.

@@ -38,14 +38,14 @@ The scan and the report run on your machine. No account, API key, telemetry or u
 
 ## Install
 
-The one-line installer goes live with the first release. It installs to `~/.local/bin`. Add that folder to your PATH.
+This installs ripgit to `~/.local/bin`. Add that folder to your PATH.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/talboren/rip/main/install.sh | sh
 ripgit ~/Developer
 ```
 
-Until then, build locally with Blood 0.0.27, Clang 19 and lld 19. From the project root, run
+Or build locally with Blood 0.0.27, Clang 19 and lld 19. From the project root, run
 
 ```sh
 blood build --release -o build/ripgit
@@ -56,7 +56,7 @@ Replace ~/Developer with your projects folder. The command is **ripgit**. The sh
 
 [Build instructions](BUILDING.md) · [View on GitHub](https://github.com/talboren/rip)
 
-Linux x86-64 binary tested. Apple silicon binary built, still untested on a Mac.
+For Apple silicon Macs with macOS 15 or later, and Linux on x86-64.
 
 ## Footer
 
