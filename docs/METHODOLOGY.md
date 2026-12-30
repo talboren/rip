@@ -179,7 +179,7 @@ The report always states how many repos were left out and why.
 - Hours come from the clock recorded in the commit. Containers often record UTC.
 
 **Formatting in copy.** Thousands separator `1,304`. Durations round down: under 60 s "under a minute"; under 90 min in minutes;
-under 48 h in hours; under 60 d in days; under 730 d in months (30.44 d); then years with one decimal. Use singular nouns and verbs when the number is 1 ("1 project has").
+under 48 h in hours; under 60 d in days; under 730 d in months (30.44 d); then years (365 d) with one decimal. Use singular nouns and verbs when the number is 1 ("1 project has").
 A median of `0` reads "a single commit".
 
 ## 5. Insights

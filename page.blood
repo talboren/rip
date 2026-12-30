@@ -5,7 +5,7 @@ pub const PAGE: str = r##"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-543rr8xgblXQ7joMKG/jiDJQ8q+1XJPc1WJy0LeAZ6Q='; style-src 'sha256-iWNV+9/4jT/fb2k5V0vPDTHfOqZa59Gv6HWvNRsVcvM='; font-src data:; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zF9Q9qq19i/ijO/TATdZGXAzYIfOqsMc9lM0qbacSkI='; style-src 'sha256-iWNV+9/4jT/fb2k5V0vPDTHfOqZa59Gv6HWvNRsVcvM='; font-src data:; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
@@ -594,8 +594,8 @@ function drawCard(d, fmt, names) {
   const sw = land ? 100 : 132, sh = land ? 72 : 112, st = drawStone({ seed: 11, shape: 'round', mat: 'slate', size: 1, moss: .42, crack: .3, tilt: 0 }, 1, { w: sw, h: sh, shape: 'pshoulder' }), sx = W - sw - (land ? 24 : 26), sy = H - footH - sh + 2;
   g.fillStyle = '#0a1420'; for (let j = 0; j < 12; j++) for (let i = -4; i < st.w; i++) if (bayer(i, j) > j / 13) g.fillRect(sx + i - j, H - footH - 1 + j - 6, 1, 1);
   g.drawImage(st.canvas(), sx, sy - 5); const cx = sx + 7 + sw / 2, mid = (s, f, b, col, z = 1) => { let p = pixText(s, f, col); if (z > 1) p = scaled(p, z); put(p, Math.round(cx - p.w / 2), Math.round(b - p.base)); };
-  const L = S.common_last, lw = L && L.generic === true && L.text ? '“' + String(L.text) + '”' : '', showLast = lw && pixText(lw, F10, DIM).w <= sw - 18, up = showLast ? 0 : land ? 5 : 10;
-  mid('REST', F15, sy + (land ? 32 : 44) + up, BIG); mid('IN GIT', F15, sy + (land ? 50 : 65) + up, BIG); if (showLast) mid(lw, F10, sy + (land ? 71 : 92), DIM);
+  const L = S.common_last, lw = L && L.generic === true && L.text ? '“' + String(L.text) + '”' : '', showLast = lw && pixText(lw, F10, DIM).w <= sw - 18, up = showLast ? (land ? -7 : 0) : land ? 5 : 10;
+  mid('REST', F15, sy + (land ? 32 : 44) + up, BIG); mid('IN GIT', F15, sy + (land ? 50 : 65) + up, BIG); if (showLast) mid(lw, F10, sy + (land ? 60 : 92), DIM); // the grass starts at sh - 4
   g.fillStyle = '#0a0f20'; g.fillRect(0, H - footH + 3, W, footH); for (let x = 0; x < W; x++) { const q = 1 + hash2(x, 3, 2) * 5 | 0; g.fillRect(x, H - footH + 3 - q, 1, q); }
   const URL_TEXT = 'github.com/talboren/rip', tag = d.period?.kind === 'year' ? String(d.period.year) : '', rp = pixText('rip', F43, C.yolk), up2 = pixText(URL_TEXT, F10, BIG), rx = W - M - rp.w, rb = H - 28; text('rip', F43, rx, rb, C.yolk); text(URL_TEXT, F10, W - M - up2.w, H - 9, BIG);
   const tw = tag ? pixText(tag, F10, DIM).w : 0, room = W - M * 2 - up2.w - 12, list = names ? cardNames(d) : [], max = land ? 2 : 3; let foot = 'Here lie the projects you were definitely going to finish.', lines = [foot]; for (let q = room; q > 60; q -= 6) { const l = wrapText(foot, F10, q, max); if (!l) break; lines = l; } // balanced
@@ -608,7 +608,7 @@ function drawCard(d, fmt, names) {
 const $ = s => document.querySelector(s), el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
 const plural = (n, a, b) => Number(n).toLocaleString('en') + ' ' + (n === 1 ? a : b || a + 's');
 function span(s) { // METHODOLOGY.md section 4: durations round down
-  if (s == null) return null; if (s <= 0) return 'a single commit'; const u = (d, w) => plural(Math.floor(s / d), w); return s < 60 ? 'under a minute' : s < 5400 ? u(60, 'minute') : s < 172800 ? u(3600, 'hour') : s < 60 * DAY ? u(DAY, 'day') : s < 730 * DAY ? u(30.44 * DAY, 'month') : (Math.floor(s / 31557600 * 10) / 10).toFixed(1) + ' years'; }
+  if (s == null) return null; if (s <= 0) return 'a single commit'; const u = (d, w) => plural(Math.floor(s / d), w); return s < 60 ? 'under a minute' : s < 5400 ? u(60, 'minute') : s < 172800 ? u(3600, 'hour') : s < 60 * DAY ? u(DAY, 'day') : s < 730 * DAY ? u(30.44 * DAY, 'month') : (Math.floor(s * 10 / (365 * DAY)) / 10).toFixed(1) + ' years'; }
 const MONTHS = 'January February March April May June July August September October November December'.split(' ');
 const when = (t, tz) => { if (t == null) return null; const d = new Date((t + (tz || 0) * 60) * 1000); return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
 
