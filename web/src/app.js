@@ -34,7 +34,8 @@ function build() {
   const W = Math.ceil(vw / scale), H = Math.ceil(vh / scale), keep = sel && sel.ref, frac = scene && scene.L ? cam / scene.L : 0; world.width = W; world.height = H; world.style.width = W * scale + 'px'; world.style.height = H * scale + 'px';
   const bar = $('#bar').offsetHeight / scale, headBottom = $('#sky').getBoundingClientRect().bottom / scale, tall = H > W * 1.15;
   const lineBottom = $('#line').getBoundingClientRect().bottom / scale, mr = Math.round(clamp(Math.min(W, H) * (tall ? .17 : .15), 20, 62)), my = tall ? Math.min(Math.max(H * .26, lineBottom + mr + 4), H * .4) : undefined;
-  scene = new Scene(data, W, H, { bar: Math.round(bar - 12), mr, my, hz: Math.round(clamp(Math.max(headBottom + 8, tall ? my + mr * .6 : 0), H * (tall ? .38 : .44), H * .52)) }); scene.keeper = drawKeeper;
+  const head = [...$('#sky').children].filter(e => e.textContent.trim()).map(e => { const q = document.createRange(); q.selectNodeContents(e); const b = q.getBoundingClientRect(); return [b.left / scale, b.top / scale, b.right / scale, b.bottom / scale]; });
+  scene = new Scene(data, W, H, { head, bar: Math.round(bar - 12), mr, my, hz: Math.round(clamp(Math.max(headBottom + 8, tall ? my + mr * .6 : 0), H * (tall ? .38 : .44), H * .52)) }); scene.keeper = drawKeeper;
   cam = goal = frac * scene.L; list(); if (keep) { sel = scene.items.find(i => i.ref === keep) || null; if (sel) show(sel, pinned); }
   $('.walk').style.visibility = scene.L < 4 ? 'hidden' : ''; dirty = true; place();
 }

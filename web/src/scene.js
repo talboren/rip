@@ -85,9 +85,25 @@ function paintLandmark(ins, S) { // statistics as things you walk past
   for (const x of [7, w - 8]) { p.rect(x, 6, 3, bh + 8, WOOD[2]); p.rect(x + 2, 6, 1, bh + 8, WOOD[4]); }
   for (let y = 4; y < 4 + bh; y++) for (let x = 1; x < w; x++) p.set(x, y, y === 4 ? hex('#e2bd8a') : y === 3 + bh || (notes.length ? y === 20 : y === 14) ? WOOD[2] : x > w - 2 ? hex('#d9b080') : !notes.length && hash2(x >> 3, y, 4) > .8 ? WOOD[4] : WOOD[5]);
   p.blit(head, Math.round((w - head.w) / 2), notes.length ? 8 : Math.round(14.5 - head.h / 2)); notes.forEach((n, i) => p.blit(n, Math.round((w - n.w) / 2), 28 + i * 8 - n.base));
-  p.foot = { x: w / 2, y: bh + 13, w, h: bh + 10, ox: 1, oy: 4, sw: w, sh: bh + 9 }; return p;
+  p.face = [1, 4, w, 4 + bh]; p.foot = { x: w / 2, y: bh + 13, w, h: bh + 10, ox: 1, oy: 4, sw: w, sh: bh + 9 }; return p;
 }
 function paintLantern() { const p = new Px(11, 34); p.rect(2, 4, 1, 29, C.K || WOOD[0]); p.rect(3, 4, 1, 29, STONES.slate[3]); p.rect(3, 4, 6, 1, STONES.slate[4]); p.rect(1, 31, 4, 2, STONES.slate[1]); p.rect(8, 5, 1, 2, STONES.slate[2]); p.rect(6, 7, 5, 1, STONES.slate[2]); p.rect(6, 8, 5, 6, STONES.slate[0]); p.rect(7, 8, 3, 6, GOLD[2]); p.rect(8, 9, 1, 4, GOLD[4]); p.rect(6, 14, 5, 1, STONES.slate[2]); return p; }
+
+// Rows slide past each other as you walk, so a stone that is clear of a board now may cover it three steps later.
+// Every item knows the box it draws in, relative to where it stands; every board knows its face.
+function drawnBox(it) {
+  const { px, t } = it, f = px.foot, fx = Math.round(f.x); let x0 = px.w, x1 = 0, y0 = px.h; for (let y = 0; y < px.h; y++) for (let x = 0; x < px.w; x++) if (px.a(x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); }
+  const b = { l: x0 - fx, r: x1 - fx, t: y0 - f.y }; if (px.flame) b.t -= 9;
+  if (it.kind === 'stone') { b.l = Math.min(b.l, -f.w / 2 - 3); b.r = Math.max(b.r, f.w / 2 + 4); b.t = Math.min(b.t, -f.h - 5); if (t.risen) { b.r = Math.max(b.r, 22); b.t = Math.min(b.t, -f.h - 12); } }
+  return b;
+}
+// would something at x (box b, ground y, row speed p) cover this board from any place on the walk where the board can be seen?
+function covers(x, y, p, b, sign, W, L, pad = 2) {
+  const [fl, ft, fr, fb] = sign.px.face, sx = sign.x - Math.round(sign.px.foot.x), sy = sign.y - sign.px.foot.y, sp = sign.row.p;
+  if (y + b.t - pad >= sy + fb || y <= sy + ft) return false;
+  const c0 = Math.max(0, (sx + fl - W) / sp), c1 = Math.min(L, (sx + fr) / sp); if (c0 > c1) return false;
+  const d0 = c0 * (p - sp), d1 = c1 * (p - sp); return x + b.r + pad > sx + fl + Math.min(d0, d1) && x + b.l - pad < sx + fr + Math.max(d0, d1);
+}
 
 class Scene {
   constructor(data, W, H, o = {}) { this.pathDrop = o.bar || 0;
@@ -134,12 +150,35 @@ class Scene {
       let r = rows[0], b = 1e9; for (const q of live.length < 12 && R > 3 ? rows.filter((_, q) => q % 2 === (R - 1) % 2) : rows) { const v = q.need / cap(q) + (px.h > 40 && q.i > R - 2 ? .1 : 0) + hash2(i, q.i, 5) * .03; if (v < b) { b = v; r = q; } } put(make(d.status, d, px), r); });
     const m = o.margin ?? 12, mr = o.right ?? m, hasB = live.length > 0, needB = rows.map(r => r.need);
     let cg = 0, L = 0; if (hasB) { rows.forEach((r, i) => cg = Math.max(cg, (needA[i] + m + 24 - W / 2) / r.p)); cg = Math.max(0, cg + (N > 8 ? 12 : 0)); rows.forEach((r, i) => L = Math.max(L, (needB[i] + 58 + m - W / 2 + cg * r.p) / r.p)); L = Math.max(L, cg); } else rows.forEach((r, i) => L = Math.max(L, (needA[i] + m + mr - W) / r.p));
-    if (o.fit) { L = 0; cg = 0; } this.L = Math.ceil(Math.max(0, L)); this.gate = hasB && !o.fit ? cg : null; this.gateFrac = .5;
-    rows.forEach((r, i) => { r.w = Math.ceil(W + this.L * r.p); const g = W / 2 + cg * r.p + this.gateLean(i); const spans = o.fit && !N ? [[m, r.w - mr, r.items, needB[i]]] : hasB ? [[m, g - 8, r.items.slice(0, r.nA), needA[i]], [g + 26, r.w - mr, r.items.slice(r.nA), needB[i]]] : [[m, r.w - mr, r.items, needA[i]]];
-      for (const [a, b, list, need] of spans) { const free = (b - a) - (need - list.length * gap), each = free / (list.length || 1); let x = a; list.forEach((it, j) => { const jit = (hash2(j, i, 31) - .5) * Math.max(0, Math.min(each * .7, 26)); it.x = Math.round(x + each / 2 + it.w / 2 + jit); x += it.w + each; it.y = r.y + Math.round((hash2(j, i, 9) - .3) * 5); }); } });
-    if (N === 1 && !hasB && !o.card) { const it = rows.flatMap(r => r.items).find(q => q.kind === 'stone'); if (it) it.x = Math.round(W * .5); }
+    if (o.fit) { L = 0; cg = 0; }
+    const arrange = () => { this.L = Math.ceil(Math.max(0, L)); this.gate = hasB && !o.fit ? cg : null; this.signs = []; let short = '';
+      rows.forEach((r, i) => { r.w = Math.ceil(W + this.L * r.p); const g = W / 2 + cg * r.p + this.gateLean(i); const spans = o.fit && !N ? [[m, r.w - mr, r.items, needB[i]]] : hasB ? [[m, g - 8, r.items.slice(0, r.nA), needA[i]], [g + 26, r.w - mr, r.items.slice(r.nA), needB[i]]] : [[m, r.w - mr, r.items, needA[i]]];
+        spans.forEach(([a, b, list, need], half) => { if (!this.fillRow(r, a, b, list, need, gap)) short ||= half ? 'garden' : 'graves'; }); });
+      return short; };
+    // if the boards need more open ground than there is, the walk gets longer
+    for (let i = 0, short; i < 200 && (short = arrange()); i++) { const d = W * .05; if (short === 'graves' && hasB) cg += d; L += d; }
     this.items = rows.flatMap(r => r.items); this.stones = this.items.filter(i => i.kind === 'stone').sort((a, b) => (a.ref.died ?? 0) - (b.ref.died ?? 0));
     this.nav = [...this.items].sort((a, b) => this.camFor(a) - this.camFor(b) || a.row.i - b.row.i);
+  }
+  fillRow(r, a, b, list, need, gap) { // spread a row evenly, then step aside wherever a board would be covered
+    const { W, L, o } = this, n = list.length, each = ((b - a) - (need - n * gap)) / (n || 1), alone = !o.card && this.gate == null && this.data.projects.filter(p => p.status === 'abandoned').length === 1;
+    const spread = s => { let x = a; list.forEach((it, j) => { const e = each * s, jit = (hash2(j, r.i, 31) - .5) * Math.max(0, Math.min(e * .7, 26)); it.x = Math.round(x + e / 2 + it.w / 2 + jit); x += it.w + e; it.y = r.y + Math.round((hash2(j, r.i, 9) - .3) * 5); if (alone) it.x = Math.round(W * (it.kind === 'stone' ? .5 : .24)); }); };
+    if (o.card) { spread(1); return true; }
+    const signs = this.signs.length; for (const s of [1, .75, .5, .25, 0]) {
+      spread(s); this.signs.length = signs; let edge = a, ok = true;
+      for (let j = 0; j < n && ok; j++) { const it = list[j], lo = edge + it.w / 2, hi = b - it.w / 2, want = clamp(it.x, lo, Math.max(lo, hi)); it.box ||= drawnBox(it);
+        const free = x => { it.x = x; return !this.signs.some(q => covers(x, it.y, r.p, it.box, q, W, L)) && !(it.px.face && (list.slice(0, j).some(q => covers(q.x, q.y, r.p, q.box, it, W, L)) || this.gateCovers(it) || this.badView(it))); };
+        ok = false; for (let d = 0; !ok && (want + d <= hi || want - d >= lo); d++) ok = want + d <= hi && free(Math.round(want + d)) || d > 0 && want - d >= lo && free(Math.round(want - d));
+        edge = it.x + it.w / 2 + Math.min(gap, 5); if (it.px.face) this.signs.push(it); }
+      if (ok) return true;
+    }
+    return false;
+  }
+  gateX(r) { return Math.round(this.W / 2 + this.gate * r.p + 9 + this.gateLean(r.i)); }
+  gateCovers(sign) { return this.gate != null && this.rows.some(r => r.i > sign.row.i && covers(this.gateX(r), r.y, r.p, { l: -23, r: 23, t: -Math.round(25 * r.k) - 2 }, sign, this.W, this.L)); }
+  badView(sign) { // the opening view is the one people share: no board cut off by its edge, or behind the words in the sky
+    const { W, L } = this, [fl, ft, fr] = sign.px.face, x = sign.x - Math.round(sign.px.foot.x), y = sign.y - sign.px.foot.y, away = L > W * .4 ? W * .3 : L;
+    return x + fl < W && x + fr > W - 2 || (this.o.head || []).some(([l, , r, b]) => y + ft < b + 2 && x + fl - away * sign.row.p < r + 4 && x + fr > l - 4);
   }
   gateLean(i) { return Math.round(((this.rows.length - 1) / 2 - i) * 12); } // the wall runs back at an angle
   camFor(it) { return (it.x - this.W / 2) / it.row.p; }
@@ -160,10 +199,12 @@ class Scene {
       for (let x = 0; x < r.w; x++) { const q = noise(x * .09, 2, ri); if (rr() < .25 + q * .5) { const n = 1 + (q * 4 * rr() | 0); for (let j = 1; j <= n; j++) p.set(x + (j > 2 ? 1 : 0), gy[x] - top - j, G[j === n ? 5 : 4]); } }
       // things in the grass
       for (let i = 0; i < r.w / 7; i++) { const x = rr() * r.w | 0, y = gy[x] + 4 + rr() * Math.max(4, Math.min(34, (next ? next.y - r.y : 20))) | 0, z = rr(); if (last && !o.card && y > pathTop - 3) continue; if (z < .62) { p.set(x, y - top, G[5]); p.set(x, y - top - 1, G[4]); p.set(x + 1, y - top, G[4]); p.set(x + 2, y - top - 1, G[5]); p.set(x + 2, y - top, G[3]); } else if (z < .76) { const c = [C.rose, C.lilac, C.bone, C.yolk][rr() * 4 | 0]; p.set(x, y - top - 2, mix(c, HAZE, haze * .6)); p.set(x, y - top - 1, G[4]); } else if (z < .82) { p.rect(x, y - top, 3, 1, mix(STONES.slate[3], HAZE, haze)); p.rect(x, y - top - 1, 2, 1, mix(STONES.slate[4], HAZE, haze)); } }
-      if (this.gate != null) this.paintGate(p, Math.round(this.W / 2 + this.gate * r.p + 9 + this.gateLean(ri)), top, r, haze);
+      if (this.gate != null) this.paintGate(p, this.gateX(r), top, r, haze);
       for (const [fx, i] of this.pits || []) if (i === ri && !o.card) this.paintPit(p, Math.round((this.gate != null ? .42 : 1) * fx * this.W), r.y - top, r.k, G);
       const lamps = []; if (!o.noLamps) { const step = o.lampStep ?? (this.tall ? 150 : 190); if (last && !o.card) for (let x = (this.tall ? 34 : 62); x < r.w; x += step) lamps.push([x, pathTop + 3]); else if (ri % 2 === (rows.length % 2 ? 1 : 0) || o.card) for (let x = 110 + ri * 53; x < r.w; x += step * 1.35) lamps.push([x, r.y + 3]); }
       for (const l of lamps) for (const it of r.items) if (it.kind !== 'stone' && it.kind !== 'dormant' && Math.abs(l[0] - it.x) < it.w / 2 + 6) l[0] = it.x + it.w / 2 + 9;
+      // a lantern steps aside for any board, here or further back, or stays in the shed
+      if (this.signs.length) for (let i = lamps.length - 1; i >= 0; i--) { const [x0, y] = lamps[i], box = { l: -3, r: 8, t: -32 }, clear = x => x > 4 && x < r.w - 8 && !this.signs.some(q => q.row.i <= ri && covers(x, y, r.p, box, q, this.W, this.L, 8)) && !r.items.some(q => q.kind === 'mark' && Math.abs(x - q.x) < q.w / 2 + 6); let d = 0; while (d < 90 && !clear(x0 + d) && !clear(x0 - d)) d++; if (d === 90) lamps.splice(i, 1); else lamps[i][0] = clear(x0 + d) ? x0 + d : x0 - d; }
       const list = [...r.items].sort((a, b) => a.y - b.y);
       for (const it of list) { const f = it.px.foot, X = it.x - Math.round(f.x), Y = it.y - top - f.y; it.X = X; it.Y = Y + top; const hz = haze * (it.kind === 'stone' ? .62 : .5);
         const sp = new Px(it.px.w, it.px.h); sp.d.set(it.px.d); if (hz > .02) sp.tint(HAZE, hz); it.spr = sp;

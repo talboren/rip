@@ -20,6 +20,7 @@ Verification status: Linux x86-64 runs. The macOS arm64 binary links and is sign
 |---|---|
 | `blood check && blood lint && blood test` | Types, lints and unit tests. Required before every merge |
 | `tests/selftest.sh BINARY` | A finished binary against about 60 generated repositories: the worked examples of the methodology, broken and unsupported formats, hostile names, privacy, exit codes, and that nothing in a repository changes |
+| `node tests/signboards.mjs [DATASETS] [SEED]` | The report page: every signboard stays readable from everywhere on the walk, over random cemeteries at 1440, 1024 and 390 px. Needs Playwright with Chromium. 60 datasets take about a minute |
 | `scripts/fixtures.sh DIR`, then `tests/crosscheck.py BINARY DIR/code` | Every number against real `git`. Set `HOME=DIR/home` and `RIPGIT_NOW=1798718400` |
 | `tests/install_test.sh LINUX_BINARY` | `install.sh` against a local file server. A real GitHub release is untested: there is none yet |
 | `scripts/mac-selftest.sh BINARY` | For an Apple silicon Mac: signature, then the same self-test |
