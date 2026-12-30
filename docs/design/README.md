@@ -57,6 +57,7 @@ The same project always gets the same stone (`traits()` in `web/src/art.js`).
 
 - **Input:** drag, swipe, wheel or the path slider to walk. Hover, tap, or arrow keys to read. Home, End and Escape work.
 - **Screen readers:** every stone, tree and landmark is a real button in one list with a single tab stop.
+- **Signboards:** nothing covers a board from any point on the walk. Rows move at different speeds, so the layout works out everything that will pass in front of each board and moves it aside, making the walk longer if it has to. In the opening view no board is cut off by the edge or sits behind the title. `tests/signboards.mjs` checks this from the pixels.
 - **Reduced motion:** the scene is still and the camera jumps.
 - **Pixels:** the scene is drawn small and enlarged by a whole number of device pixels.
 - **Safety:** project text reaches the page through `textContent` or canvas only, with control and bidirectional characters removed. The CSP allows one script and one stylesheet by hash.
