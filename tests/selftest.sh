@@ -78,6 +78,10 @@ want year branches        commits:5
 want year inner           commits:1
 want year own-bots        commits:1
 want year own-template    commits:2
+want year long-subject    commits:2 'last_words:"Fix the parser for long input"'
+want year bad-dates       commits:3 "$A"
+want year latin1          'last_words:"café"'
+want year nested-trees    commits:1 lines_added:null files:null
 skipped no_commits_by_you 1
 skipped not_yours 1
 skipped empty 1
@@ -93,21 +97,32 @@ check "a piped summary has no escape codes" sh -c '! grep -q "$1" "$2"' - "$esc"
 check "commit text cannot open a tag in the report" sh -c '! grep -qF "<img src=x" "$1"' - "$tmp/report.html"
 check "the data slot was filled" sh -c '! grep -qF ">__RIP_DATA__<" "$1"' - "$tmp/report.html"
 check "no address of yours is in the data" sh -c '! grep -qi "maya" "$1"' - "$tmp/all.json"
-"$bin" "$code" --json --all-time --anonymous | split /dev/stdin > "$tmp/anon"
+"$bin" "$code" --json --all-time --anonymous 2>/dev/null | split /dev/stdin > "$tmp/anon"
 check "--anonymous removes names, paths and messages" sh -c 'grep -q "Unnamed No. 1\"" "$1" && ! grep -qE "own-local|clone-b|continued|happy new year|\"(path|first_words|last_words)\":\"" "$1"' - "$tmp/anon"
 
 echo "Corrections, options and exit codes"
-"$bin" mark "$code/20-finished" finished > /dev/null; "$bin" "$code" --json > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/marked"
+"$bin" mark "$code/20-finished" finished > /dev/null; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/marked"
 want marked 20-finished 'status:"finished"' 'status_source:"manual"'
-"$bin" mark "$code/20-finished" clear > /dev/null; "$bin" "$code" --json > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/cleared"
+"$bin" mark "$code/20-finished" clear > /dev/null; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/cleared"
 want cleared 20-finished "$A" 'status_source:"rule"'
-"$bin" "$code" --json --exclude '01-*' > "$tmp/m.json"; check "--exclude leaves a folder out" sh -c '! grep -q 01-single "$1"' - "$tmp/m.json"
+"$bin" "$code" --json --exclude '01-*' 2>/dev/null > "$tmp/m.json"; check "--exclude leaves a folder out" sh -c '! grep -q 01-single "$1"' - "$tmp/m.json"
+"$bin" mark "$code/twin-a" finished > /dev/null; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/twins"
+want twins twin-a 'status:"finished"'
+want twins twin-b "$A" 'status_source:"rule"'
+"$bin" mark "$code/twin-b" clear > /dev/null; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/twins"
+want twins twin-a 'status:"finished"'
+if [ -d "$code/$(printf 'caf\351')" ]; then
+    skipped unsupported_name 1
+    check "folders with unreadable names are mentioned" grep -q "1 folder skipped with a name" "$tmp/term"
+fi
 code_of() { "$@" > /dev/null 2>&1; echo $?; }
 check "wrong usage exits 2" [ "$(code_of "$bin" --nonsense)" = 2 ]
 check "a missing folder exits 1" [ "$(code_of "$bin" "$tmp/nowhere")" = 1 ]
 check "--output inside a repository is refused" [ "$(code_of "$bin" "$code" --no-open --output "$code/01-single/r.html")" = 1 ]
 check "no Git identity exits 1 and explains --author" sh -c 'HOME=$2/none "$1" "$2/fx/elsewhere" --json 2>&1 | grep -q -- "--author"' - "$bin" "$tmp"
 check "no repository was changed" [ "$before" = "$(state)" ]
+mv "$code/twin-a" "$code/twin-moved"; "$bin" "$code" --json 2>/dev/null > "$tmp/m.json"; split "$tmp/m.json" > "$tmp/twins"; mv "$code/twin-moved" "$code/twin-a"
+want twins twin-moved 'status:"finished"'
 
 echo
 if [ "$failed" -eq 0 ]; then echo "PASS: all $passed checks"; else echo "FAIL: $failed of $((passed + failed)) checks"; exit 1; fi

@@ -28,17 +28,33 @@ test "marks replace each other and can be cleared" {
     provide { std.sys.MemFs } {
         let m = load_marks("/cfg")?
         assert m.marks.is_empty()
-        m.set("/a", "r1", "finished")
-        m.set("/moved", "r1", "active")
+        m.set("/a", "", "finished")
         m.set("/b", "", "ignore")
+        m.set("/a", "", "active")
         save_marks("/cfg", m)?
         let back = load_marks("/cfg")?
         assert back.marks.len() == 2
-        assert back.find("r1", ["/elsewhere"]) == "active"
-        assert back.find("", ["/b"]) == "ignore"
+        let hs: Vec<History> = [History { path: "/a", name: "a" }, History { path: "/b", name: "b" }]
+        assert back.assign(hs, [[0], [1]], [false, false]) == ["active", "ignore"]
         back.set("/b", "", "clear")
-        assert back.find("", ["/b"]) == ""
+        assert back.assign(hs, [[0], [1]], [false, false]) == ["active", ""]
+        // Written before marks remembered a commit.
+        std.sys.Fs.write("/cfg/marks.json", b"{\"schema\":1,\"marks\":[{\"path\":\"/b\",\"root\":\"11\",\"status\":\"finished\"}]}")?
+        assert load_marks("/cfg")?.assign(hs, [[0], [1]], [false]) == ["", "finished"]
         std.sys.Fs.write("/cfg/marks.json", b"{oops")?
         assert (try load_marks("/cfg")).is_err()
     }
+}
+
+test "a mark follows a moved folder, but never reaches a sibling from the same template" {
+    let tip = "00000000000000070000000000000000000000ff"
+    let m = Marks {}
+    m.set("/old", tip, "finished")
+    let moved = History { path: "/new", name: "new", ids: [3, 7, 9] }
+    let sibling = History { path: "/sibling", name: "sibling", ids: [3, 8] }
+    assert m.assign([moved.clone(), sibling.clone()], [[0], [1]], [true]) == ["finished", ""]
+    assert m.assign([moved.clone(), sibling], [[0], [1]], [false]) == ["", ""]
+    // Two projects hold the commit: there is no telling which one was meant.
+    let twin = History { path: "/twin", name: "twin", ids: [7] }
+    assert m.assign([moved, twin], [[0], [1]], [true]) == ["", ""]
 }

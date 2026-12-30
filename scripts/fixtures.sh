@@ -116,6 +116,26 @@ git clone -q --filter=blob:none "file://$code/packed" "$root/elsewhere/partial" 
 mkdir -p "$code/node_modules/dep"; git init -q "$code/node_modules/dep"
 mkdir -p "$code/loop"; ln -s .. "$code/loop/up"; ln -s . "$code/loop/self"
 
+# --- commits real Git accepts ----------------------------------------------------------------
+new long-subject;     say "$(at 6 18)" "$(printf 'Fix the parser\nfor empty input')"; say "$(at 6 18)" "$(printf 'Fix the parser\nfor long input\n\nbody')"
+# raw AUTHOR_DATE MESSAGE: a commit written byte by byte, which git commit would refuse.
+raw() {
+    { echo "tree $(git write-tree)"; p=$(git rev-parse -q --verify HEAD) && echo "parent $p"
+      echo "author $ME$1"; echo "committer $ME $(at 6 20) +0000"; printf "$2"; } | git hash-object -t commit -w --stdin --literally
+}
+new bad-dates;        say "$(at 6 19)" "good"; git update-ref HEAD "$(raw ' 99999999999999999999 +0000' '\nhuge')"; git update-ref HEAD "$(raw '' '\nmissing')"
+new latin1;           git update-ref HEAD "$(raw " $(at 6 20) +0000" 'encoding ISO-8859-1\n\ncaf\351')"
+new template;         say "$(at 6 21)" "template"
+for x in twin-a twin-b; do git clone -q "$code/template" "$code/$x"; cd "$code/$x"; git remote remove origin; say "$(at 6 22)" "work on $x"; done
+rm -rf "$code/template"
+# Ten entries, each of them the folder below, ten levels deep: ten billion files in a few bytes.
+new nested-trees;     o=$(echo x | git hash-object -w --stdin); t=$(for i in 0 1 2 3 4 5 6 7 8 9; do printf '100644 blob %s\tf%s\n' "$o" "$i"; done | git mktree)
+for level in 1 2 3 4 5 6 7 8 9; do t=$(for i in 0 1 2 3 4 5 6 7 8 9; do printf '040000 tree %s\td%s\n' "$t" "$i"; done | git mktree); done
+c=$(GIT_AUTHOR_DATE="@$(at 6 23) +0000" GIT_COMMITTER_DATE="@$(at 6 23) +0000" git -c user.name="${ME%% <*}" -c user.email=maya@example.com commit-tree -m nested "$t"); git update-ref HEAD "$c"
+# Only some file systems allow a name that isn't UTF-8.
+odd=$(printf 'caf\351')
+if mkdir "$code/$odd" 2>/dev/null; then cp -R "$code/01-single/.git" "$code/$odd/.git"; mkdir -p "$code/$odd-group"; cp -R "$code/01-single" "$code/$odd-group/below"; : > "$code/$odd.txt"; fi
+
 # --- broken or unsupported -------------------------------------------------------------------
 new empty
 new broken-head;      say "$(at 7 1)" "x"; echo garbage > .git/HEAD

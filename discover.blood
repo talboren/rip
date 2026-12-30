@@ -10,6 +10,10 @@ pub struct Search {
     pub repos: Vec<Found> = []
     pub folders: u64 = 0
     pub unreadable: u64 = 0
+    /// Folders whose names are not valid UTF-8, printable. Nothing below them is searched.
+    pub unnamed: Vec<str> = []
+    /// Those that are repositories themselves.
+    pub unnamed_repos: Vec<str> = []
     /// Repositories passed over because of `--exclude`.
     pub excluded: u64 = 0
     pub excludes: Vec<str> = []
@@ -78,12 +82,31 @@ priv fn wild(pat: str, text: str) -> bool {
     pi == p.len()
 }
 
+/// The `git` package opens repositories by string, so these can only be reported.
+priv fn Search.note_unnamed(mut s: Search, dir: str, name: [u8]) needs { std.sys.Fs } {
+    if name.len() > 0 && name[0] == '.' { return }
+    let path = std.path.OsPath.from_str(dir).join(name)
+    // Only a folder contains ".".
+    if !opens(path.join_str(".")) { return }
+    let shown = path.display_safe()
+    if opens(path.join_str(".git")) || opens(path.join_str("HEAD")) && opens(path.join_str("objects")) { s.unnamed_repos.push(shown) } else { s.unnamed.push(shown) }
+}
+
+priv fn opens(path: std.path.OsPath) -> bool needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open_os(path, .Read) catch { std.sys.IoError { .. } => return false }
+    std.sys.Fs.close(move fd) ?? ()
+    true
+}
+
 pub fn Search.visit(mut s: Search, dir: str, top: bool, depth: u64) needs { std.sys.Fs } {
     if depth == 0 { return }
     let st = std.sys.Fs.lstat(dir) catch { std.sys.IoError { .. } => { s.unreadable += 1; return } }
     // Bind mounts and overlapping arguments can show one folder twice.
     if !s.seen.insert((st.dev, st.inode)) { return }
-    let items = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { s.unreadable += 1; return } }
+    let listing = std.sys.Fs.list_lossless(dir) catch { std.sys.IoError { .. } => { s.unreadable += 1; return } }
+    let items = listing.entries
+    items.sort_by { a, b => a.name.cmp(b.name) }
+    for raw in listing.invalid { s.note_unnamed(dir, raw.view_of()) }
     s.folders += 1
     let git = false
     let head = false

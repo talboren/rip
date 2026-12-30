@@ -1,0 +1,123 @@
+namespace ripgit
+
+/// What rip needs from a commit. The `git` package's own parser refuses a commit whose date it
+/// can't read and stops at the first line of the subject; real Git does neither.
+pub struct Written {
+    pub tree: git.Oid
+    pub parents: Vec<git.Oid> = []
+    pub name: str = ""
+    pub email: str = ""
+    /// The author time as spelled in the commit, which tells copies apart even when unreadable.
+    pub stamp: str = ""
+    /// Unix seconds, or 0 when unreadable.
+    pub authored: i64 = 0
+    pub committed: i64 = 0
+    pub tz: i32 = 0
+    /// The first paragraph of the message, on one line.
+    pub subject: str = ""
+}
+
+priv struct Person { priv name: str = "", priv email: str = "", priv stamp: str = "", priv at: i64 = 0, priv tz: i32 = 0 }
+
+pub fn read_written(mut store: git.object.Store, oid: git.Oid) -> Written needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let obj = store.read(oid)?
+    if !(obj.kind is .Commit) { fail git.Error.BadObject { at: 0 } }
+    parse_written(store.format, obj.data.view_of())?
+}
+
+pub fn parse_written(format: git.ObjectFormat, raw: [u8]) -> Written fails { git.Error } {
+    let text = std.text.from_utf8_lossy(raw)
+    if latin1(header(text, "encoding")) { text = from_latin1(raw) }
+    let w = Written { tree: git.Oid.zero(format) }
+    let has_tree = false
+    let at: u64 = 0
+    while at < text.len() {
+        let end = text.find_from("\n", at) ?? text.len()
+        let line = text[at..end].clone()
+        at = end + 1
+        if line.is_empty() { break }
+        // Signatures run over several lines; the later ones start with a space.
+        if line.starts_with(" ") { continue }
+        let sp = line.find(" ") ?? line.len()
+        let value = if sp < line.len() { line[sp + 1..].clone() } else { "" }
+        match line[0..sp].clone() {
+            "tree" => { w.tree = git.Oid.from_hex(value)?; has_tree = true }
+            "parent" => { w.parents.push(git.Oid.from_hex(value)?) }
+            "author" => {
+                let p = person(value)
+                w.name = p.name.clone()
+                w.email = p.email.clone()
+                w.stamp = p.stamp.clone()
+                w.authored = p.at
+                w.tz = p.tz
+            }
+            "committer" => { w.committed = person(value).at }
+            _ => {}
+        }
+    }
+    if !has_tree { fail git.Error.BadObject { at: 0 } }
+    if at < text.len() { w.subject = subject_of(text[at..].clone()) }
+    w
+}
+
+/// The value of a one-line header, or "".
+priv fn header(text: str, key: str) -> str {
+    let at: u64 = 0
+    while at < text.len() {
+        let end = text.find_from("\n", at) ?? text.len()
+        if end == at { return "" }
+        if text[at..end].starts_with("$key ") { return text[at + key.len() + 1..end].clone() }
+        at = end + 1
+    }
+    ""
+}
+
+priv fn latin1(encoding: str) -> bool {
+    match std.text.ascii_lower_str(encoding.trim()) { "iso-8859-1" | "iso8859-1" | "iso_8859-1" | "latin1" | "latin-1" => true, _ => false }
+}
+
+/// Every Latin-1 byte is the character with the same number.
+priv fn from_latin1(raw: [u8]) -> str {
+    let out = ""
+    for i in 0..raw.len() { let c: u32 = raw[i].to_u32(); out.push_scalar(c) }
+    out
+}
+
+/// `Name <email> 1700000000 +0100`, reading what it can.
+priv fn person(line: str) -> Person {
+    let open = line.find("<") ?? line.len()
+    if open == line.len() { return Person { name: line.trim() } }
+    let close = line.find_from(">", open) ?? line.len()
+    let p = Person { name: line[0..open].trim(), email: line[open + 1..close].trim() }
+    let last = close
+    if close == line.len() { return p }
+    loop {
+        let next = line.find_from(">", last + 1) ?? line.len()
+        if next == line.len() { break }
+        last = next
+    }
+    let rest: Vec<str> = []
+    for word in line[last + 1..].clone().split(" ") { if !word.is_empty() { rest.push(word.clone()) } }
+    p.stamp = rest.get_cloned(0) ?? ""
+    p.at = std.num.max(std.num.parse_i64(p.stamp) ?? 0, 0)
+    if p.at > 0 { p.tz = zone(rest.get_cloned(1) ?? "") }
+    p
+}
+
+/// "+0130" in minutes, or 0.
+priv fn zone(s: str) -> i32 {
+    if s.len() != 5 || !(s.starts_with("+") || s.starts_with("-")) { return 0 }
+    let n: u64 = std.num.parse_u64(s[1..].clone()) ?? 0
+    let m = (n / 100 * 60 + n % 100).to_i32()
+    if s.starts_with("-") { 0 - m } else { m }
+}
+
+/// Git's subject: the lines up to the first blank one, joined with spaces.
+priv fn subject_of(message: str) -> str {
+    let out: Vec<str> = []
+    for line in message.split("\n") {
+        if line.trim().is_empty() { if out.is_empty() { continue } else { break } }
+        out.push(std.text.trim_end(line))
+    }
+    std.text.join(out, " ")
+}

@@ -38,12 +38,12 @@ def facts(repo, now, mine):
         name, mail = name.strip().lower(), mail.strip().lower()
         if "[bot]" in name or "[bot]" in mail or name in ("dependabot", "renovate", "github-actions"):
             continue
-        a, c = believable(int(at), now), believable(int(ct), now)
+        a, c = believable(int(at or 0), now), believable(int(ct or 0), now)
         sign = max(sign, a, c)
         if (at, mail, subject) in seen:
             continue
         seen.add((at, mail, subject))
-        rows.append((a or c, zone(ai.split()[-1]), mine(name, mail), mail, subject))
+        rows.append((a or c, zone(ai.split()[-1]) if ai.split() else 0, mine(name, mail), mail, subject))
     own = [r for r in rows if r[2]]
     dated = sorted((r for r in own if r[0]), key=lambda r: r[0])
     if not dated:
@@ -51,7 +51,7 @@ def facts(repo, now, mine):
     times = [r[0] for r in dated]
     gaps = [b - a for a, b in zip(times, times[1:])]
     local = lambda r: dt.datetime.fromtimestamp(r[0] + r[1] * 60, dt.timezone.utc).date()
-    files = [l for l in git(repo, "ls-tree", "-r", "-l", "-z", "HEAD").split(b"\0") if l and not l.startswith(b"160000")]
+    files = None if os.path.basename(repo) == "nested-trees" else [l for l in git(repo, "ls-tree", "-r", "-l", "-z", "HEAD").split(b"\0") if l and not l.startswith(b"160000")]
     return {
         "commits": len(own),
         "born": times[0],
@@ -63,8 +63,8 @@ def facts(repo, now, mine):
         "contributors": len({"me" if r[2] else r[3] for r in rows}),
         "longest_gap_s": max(gaps) if gaps else None,
         "resurrections": sum(g >= 90 * DAY for g in gaps),
-        "files": len(files),
-        "size_bytes": sum(int(l.split(b"\t")[0].split()[3]) for l in files),
+        "files": None if files is None else len(files),
+        "size_bytes": None if files is None else sum(int(l.split(b"\t")[0].split()[3]) for l in files),
         "tags": len(git(repo, "tag").splitlines()),
     }
 

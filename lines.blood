@@ -1,10 +1,12 @@
 namespace ripgit
 
-/// Work allowed per project, in bytes of file content plus a flat charge for every commit and
-/// file. It counts work, not time, so two runs always agree on which projects are too big.
+/// Work allowed per project, in bytes of content plus a flat charge for every commit, folder
+/// and file. It counts work, not time, so two runs always agree on which projects are too big.
 priv const LINE_BUDGET: u64 = 48_000_000
 priv const COMMIT_COST: u64 = 16_000
 priv const FILE_COST: u64 = 4_000
+priv const TREE_COST: u64 = 1_000
+priv const MAX_DEPTH: u64 = 128
 
 /// One of the user's commits, and which history it came from.
 @derive(Copy)
@@ -34,21 +36,58 @@ priv fn count_in(c: Candidate, repo: u64, picks: Vec<Pick>, mut left: u64, mut s
     for p in picks {
         if p.repo != repo { continue }
         if !spend(mut left, COMMIT_COST) { return false }
-        let commit = store.read_commit(p.oid)?
+        let commit = read_written(mut store, p.oid)?
         if commit.parents.len() > 1 { continue }
-        let before: Option<git.Oid> = if commit.parents.get_cloned(0) is .Some(up) { .Some(store.read_commit(up)?.tree) } else { .None }
-        for f in git.diff.diff_trees(mut store, before, .Some(commit.tree), git.diff.TreeDiffOptions.default())? {
-            let old = side(f.old_oid, f.old_mode)
-            let new = side(f.new_oid, f.new_mode)
-            let size = size_of(mut store, old)? + size_of(mut store, new)?
-            if !spend(mut left, size + FILE_COST) { return false }
-            let d = git.diff.diff_blobs(content(mut store, old)?.view_of(), content(mut store, new)?.view_of(), 0)
-            sum.0 += d.stats.added
-            sum.1 += d.stats.deleted
-        }
+        let before: Option<git.Oid> = if commit.parents.get_cloned(0) is .Some(up) { .Some(read_written(mut store, up)?.tree) } else { .None }
+        if !compare_trees(mut store, before, .Some(commit.tree), MAX_DEPTH, mut left, mut sum)? { return false }
     }
     true
 }
+
+/// Counts as it walks and pays for each folder before opening it: a few small trees that point at
+/// each other can spell out billions of files. `false` when the budget is gone.
+priv fn compare_trees(mut store: git.object.Store, before: Option<git.Oid>, after: Option<git.Oid>, depth: u64, mut left: u64, mut sum: (u64, u64)) -> bool needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if before == after { return true }
+    if depth == 0 { return false }
+    if !spend(mut left, size_of(mut store, before)? + size_of(mut store, after)? + TREE_COST) { return false }
+    let a = entries(mut store, before)?
+    let b = entries(mut store, after)?
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() || j < b.len() {
+        let order = if i == a.len() { std.Ordering.Greater } else if j == b.len() { std.Ordering.Less } else { sort_name(a[i]).cmp(sort_name(b[j])) }
+        let old: Option<git.Oid> = if order is .Greater { .None } else { side(.Some(a[i].oid), a[i].mode) }
+        let new: Option<git.Oid> = if order is .Less { .None } else { side(.Some(b[j].oid), b[j].mode) }
+        let folder = if order is .Greater { b[j].is_dir() } else { a[i].is_dir() }
+        // A link that became a file is one file gone and another added.
+        let swapped = order is .Equal && a[i].is_symlink() != b[j].is_symlink()
+        if !(order is .Greater) { i += 1 }
+        if !(order is .Less) { j += 1 }
+        if old == new && !swapped { continue }
+        let ok = if folder { compare_trees(mut store, old, new, depth - 1, mut left, mut sum)? }
+            else if swapped { compare_files(mut store, old, .None, mut left, mut sum)? && compare_files(mut store, .None, new, mut left, mut sum)? }
+            else { compare_files(mut store, old, new, mut left, mut sum)? }
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn compare_files(mut store: git.object.Store, old: Option<git.Oid>, new: Option<git.Oid>, mut left: u64, mut sum: (u64, u64)) -> bool needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let size = size_of(mut store, old)? + size_of(mut store, new)?
+    if !spend(mut left, size + FILE_COST) { return false }
+    let d = git.diff.diff_blobs(content(mut store, old)?.view_of(), content(mut store, new)?.view_of(), 0)
+    sum.0 += d.stats.added
+    sum.1 += d.stats.deleted
+    true
+}
+
+priv fn entries(mut store: git.object.Store, oid: Option<git.Oid>) -> Vec<git.object.TreeEntry> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if oid is .Some(o) { store.read_tree(o)?.entries } else { [] }
+}
+
+/// Git sorts a folder as if its name ended in a slash, which also keeps it apart from a file of
+/// the same name.
+priv fn sort_name(e: git.object.TreeEntry) -> str { if e.is_dir() { "${e.name}/" } else { e.name.clone() } }
 
 priv fn spend(mut left: u64, n: u64) -> bool {
     if n > left { return false }

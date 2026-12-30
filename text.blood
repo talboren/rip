@@ -3,7 +3,7 @@ namespace ripgit
 /// Characters that move the cursor, reorder text or hide it. Bidirectional controls and
 /// zero-width marks can make one name look like another.
 priv fn unprintable(c: u32) -> bool {
-    c < 32 || (c >= 0x7F && c < 0xA0) || c == 0x200B || c == 0x200E || c == 0x200F
+    c < 32 || (c >= 0x7F && c < 0xA0) || c == 0xAD || c == 0x61C || c == 0x180E || c == 0x200B || c == 0x200E || c == 0x200F
         || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF
         || (c >= 0xFFF9 && c <= 0xFFFB) || (c >= 0xE0000 && c <= 0xE007F)
 }
@@ -169,15 +169,20 @@ pub fn is_generic(text: str) -> bool {
     }
 }
 
-/// The words of `s`: runs of letters and digits, ASCII lowercase.
+/// The words of `s`: runs of letters and digits in any script, ASCII lowercase.
 pub fn words(s: str) -> Vec<str> {
     let out: Vec<str> = []
     let low = std.text.ascii_lower_str(s)
     let from: u64 = 0
-    for i in 0..low.len() + 1 {
-        if i < low.len() && (std.text.is_ascii_alnum(low.byte(i)) || low.byte(i) >= 128) { continue }
-        if i > from { out.push(low[from..i].clone()) }
-        from = i + 1
+    let i: u64 = 0
+    while i < low.len() {
+        let d = std.text.decode_char(low, i)
+        if !std.text.is_alphanumeric(d.c) {
+            if i > from { out.push(low[from..i].clone()) }
+            from = i + d.len
+        }
+        i += d.len
     }
+    if from < low.len() { out.push(low[from..].clone()) }
     out
 }

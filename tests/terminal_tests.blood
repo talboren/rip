@@ -38,3 +38,13 @@ test "an empty year says which way to look" {
     assert render(r, Extras { elsewhen: 3 }, 80, false).contains("3 older projects are waiting")
     assert render(r, Extras { elsewhen: 1, newer: true }, 80, false).contains("1 project from other years is waiting")
 }
+
+test "the counts never run past the edge, however large" {
+    let r = sample()
+    r.summary.started = 12_447
+    r.summary.abandoned = 10_389
+    r.summary.active = 2_058
+    for w in 40..85 {
+        for line in render(r, Extras { unnamed: 2 }, w, false).lines() { assert width(line) <= w }
+    }
+}
