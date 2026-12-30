@@ -103,7 +103,7 @@ def read(repo, me, now):
         h, ps, at, ct, ad, an, ae, sub = e.rstrip("\n").split("\x01"); ids.add(h); parents[h] = ps.split()
         an, ae = an.strip().lower(), ae.strip().lower()
         if "[bot]" in an + "\n" + ae or an in ("dependabot", "renovate", "github-actions"): continue
-        at, ct = int(at or 0), int(ct or 0); z = ad.split()[-1]
+        at, ct = int(at or 0), int(ct or 0); z = (ad.split() or ["+0000"])[-1]
         tz = (int(z[1:3]) * 60 + int(z[3:5])) * (-1 if z[0] == "-" else 1); tz = tz if abs(tz) <= 840 else 0
         rows.append(dict(id=h, key=(at, ae, sub), t=ok(at) or ok(ct), sign=max(ok(at), ok(ct)), tz=tz, who=ae or an, mine=me.owns(an, ae), sub=tidy(sub)[:200], ps=ps.split(), order=i, merge=len(ps.split()) > 1))
     head = git(repo, "rev-parse", "HEAD").decode().strip(); shallow = git(repo, "rev-parse", "--is-shallow-repository").strip() == b"true"
@@ -272,6 +272,9 @@ def main():
     year = None if o.all_time else o.year or dt.datetime.fromtimestamp(now, dt.timezone.utc).year
     found = find(root, set(o.ignore)); skip = collections.Counter(); keep = {}
     for f in found:
+        if any("\ud800" <= c <= "\udfff" for c in f):   # not UTF-8: left out, and only noticed if its parent has a readable name
+            if not any("\ud800" <= c <= "\udfff" for c in os.path.dirname(f)): skip["unsupported_name"] += 1
+            continue
         gd = os.path.realpath(os.path.join(f, git(f, "rev-parse", "--absolute-git-dir").decode().strip()))
         if "/.git/modules/" in gd: skip["submodule"] += 1; continue
         if not git(f, "for-each-ref", "refs/heads", "refs/remotes") and subprocess.run(["git", "-C", f, "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode: skip["empty"] += 1; continue
