@@ -10,7 +10,7 @@ Git 2.47.3; headless Chromium. Both release candidates were rebuilt from that co
 
 ## Verdict: ship for Linux x86-64; macOS is not verified
 
-This verdict is for the Linux file above and no other. One low-severity wording defect is open and does not hold up a
+This verdict is for the Linux file above and no other. The one open wording defect, in the README, was fixed after the test. It never held up a
 launch. **Nothing has been run on a Mac**, so the Apple silicon binary is not covered. Run `scripts/mac-selftest.sh` on
 one before calling it supported.
 
@@ -31,7 +31,7 @@ An earlier "ship" on commit `35bddb0` was withdrawn: the checks had missed defec
 | 11 | Low | The page and the terminal rounded years differently | fixed |
 | 12 | Low | A tiny repository whose folders all point at each other made line counting run away in time and memory. Seven variants now end within 1 second and 11 MB | fixed |
 | 13 | Low | `ripgit mark` on a linked worktree said "Marked" but had no effect, and removed a mark on the main folder | fixed |
-| 14 | Low | The README says share cards leave out names. They do by default, but "Show project names" adds them. The landing page has it right | **open** |
+| 14 | Low | The README said share cards leave out names, without saying that "Show project names" adds them | fixed after this test |
 | 15 | Medium | When the title takes two lines, the clock tower could stand behind the words under it, in the opening view and while walking | fixed |
 | 16 | Low | When the cache folder could not be used, the report went to a temporary folder with a fixed name, which another user of the machine could have made first. It now goes to a new private folder each time | fixed |
 
