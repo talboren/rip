@@ -1,0 +1,77 @@
+namespace ripgit
+
+/// `path` as the user would type it: below home it starts with `~`.
+pub fn tilde(path: str, home: str) -> str {
+    if home.is_empty() || home == "/" { return path.clone() }
+    if path == home { return "~" }
+    if path.starts_with("$home/") { "~${path[home.len()..]}" } else { path.clone() }
+}
+
+priv fn spoken(s: str) -> Option<str> { if s.is_empty() { .None } else { .Some(s.clone()) } }
+
+pub fn projects_of(all: Vec<Body>, home: str, now: i64, anonymous: bool) -> Vec<Project> {
+    let out: Vec<Project> = []
+    for i in 0..all.len() {
+        let b = all[i]
+        let tree: Tree = b.tree.clone() ?? Tree {}
+        let known = b.tree.is_some()
+        out.push(Project {
+            id: "p${i + 1}",
+            name: if anonymous { "Unnamed No. ${i + 1}" } else { b.name.clone() },
+            path: if anonymous { .None } else { .Some(clean(tilde(b.path, home), 400)) },
+            status: b.status.clone(),
+            status_source: if b.manual { "manual" } else { "rule" },
+            born: b.born, died: b.died, tz_min: b.tz, lifespan_s: b.lifespan(), silent_s: now - b.sign,
+            commits: b.commits, active_days: b.active_days, contributors: b.contributors,
+            language: tree.language.clone(),
+            files: if known { .Some(tree.files) } else { .None },
+            size_bytes: if known { .Some(tree.bytes) } else { .None },
+            lines_added: if b.lines is .Some(l) { .Some(l.0) } else { .None },
+            lines_removed: if b.lines is .Some(l) { .Some(l.1) } else { .None },
+            first_words: if anonymous { .None } else { spoken(b.first_words) },
+            last_words: if anonymous { .None } else { spoken(b.last_words) },
+            resurrections: b.resurrections, longest_gap_s: b.longest_gap,
+            has_remote: b.has_remote, tags: b.tags, shallow: b.shallow,
+        })
+    }
+    out
+}
+
+/// JSON that is safe inside a `<script>` element: nothing in it can close the element or start a
+/// comment, whatever a repository is called. These characters only ever occur inside strings.
+pub fn script_safe(json: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(json.len() + 64)
+    let b: [u8] = json
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let line_break = c == 0xE2 && i + 2 < b.len() && b[i + 1] == 0x80 && (b[i + 2] == 0xA8 || b[i + 2] == 0xA9)
+        if c != '<' && c != '>' && c != '&' && !line_break { i += 1; continue }
+        out.push_bytes(b[from..i])
+        if line_break {
+            out.push_str(if b[i + 2] == 0xA8 { "\\u2028" } else { "\\u2029" })
+            i += 3
+        } else {
+            out.push_str(if c == '<' { "\\u003c" } else if c == '>' { "\\u003e" } else { "\\u0026" })
+            i += 1
+        }
+        from = i
+    }
+    out.push_bytes(b[from..])
+    out.to_str() ?? "{}"
+}
+
+pub const TOKEN: str = "__RIP_DATA__"
+
+/// The page with the data in place of its one token line.
+pub fn fill_page(page: str, json: str) -> str {
+    let slot = ">$TOKEN<"
+    let at = page.find(slot) ?? page.len()
+    if at == page.len() { return page.clone() }
+    let out = std.text.with_capacity(page.len() + json.len() + 64)
+    out.push(page[0..at + 1])
+    out.push(script_safe(json))
+    out.push(page[at + slot.len() - 1..])
+    out
+}

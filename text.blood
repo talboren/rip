@@ -110,42 +110,74 @@ pub fn pad_left(s: str, w: u64) -> str {
     out
 }
 
-/// "1 commit", "2 commits".
-pub fn count_of(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
+/// 1304 as "1,304".
+pub fn thousands(n: u64) -> str {
+    let d = "$n"
+    let out = ""
+    for i in 0..d.len() {
+        if i > 0 && (d.len() - i) % 3 == 0 { out.push(",") }
+        out.push(d[i..i + 1])
+    }
+    out
+}
 
-/// The largest whole unit in `s` seconds, in words.
+/// "1 commit", "1,304 commits".
+pub fn count_of(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "${thousands(n)} ${one}s" } }
+
+/// A length of time in words, always rounded down.
 pub fn duration(s: i64) -> str {
     let n: u64 = if s < 0 { 0 } else { s.to_u64() }
-    if n < 60 { count_of(n, "second") }
-    else if n < 3600 { count_of(n / 60, "minute") }
-    else if n < 86400 { count_of(n / 3600, "hour") }
-    else if n < 86400 * 60 { count_of(n / 86400, "day") }
-    else if n < 86400 * 730 { count_of(n / (86400 * 30), "month") }
-    else { count_of(n / (86400 * 365), "year") }
-}
-
-/// Lowercase, trimmed, without trailing punctuation: how two messages are compared.
-pub fn phrase_key(raw: str) -> str {
-    let s = std.text.lower(raw.trim())
-    let end = s.len()
-    while end > 0 {
-        let c = s.byte(end - 1)
-        if c == '.' || c == '!' || c == ' ' || c == ',' || c == ':' || c == ';' { end -= 1 } else { break }
+    if n < 60 { "under a minute" }
+    else if n < 90 * 60 { count_of(n / 60, "minute") }
+    else if n < 48 * 3600 { count_of(n / 3600, "hour") }
+    else if n < 60 * 86400 { count_of(n / 86400, "day") }
+    else if n < 730 * 86400 { count_of(n * 100 / (86400 * 3044), "month") }
+    else {
+        let tenths = n * 10 / (86400 * 365)
+        "${tenths / 10}.${tenths % 10} years"
     }
-    s[0..end].clone()
 }
 
-/// Messages so common that they reveal nothing about a project, and may appear on a share card.
-pub fn is_generic(key: str) -> bool {
-    match key {
-        "initial commit" | "first commit" | "init" | "initial" | "init commit" | "initial version" | "initial import"
-        | "first" | "commit" | "wip" | "work in progress" | "fix" | "fixes" | "fixed" | "bug fix" | "bugfix" | "fix bug"
-        | "fix bugs" | "fix typo" | "typo" | "typos" | "update" | "updates" | "updated" | "changes" | "change" | "cleanup"
-        | "clean up" | "refactor" | "test" | "tests" | "testing" | "add tests" | "temp" | "tmp" | "stuff" | "misc"
-        | "minor changes" | "minor fixes" | "small fixes" | "more" | "done" | "save" | "update readme" | "update readme.md"
-        | "add readme" | "create readme.md" | "readme" | "docs" | "lint" | "format" | "formatting" | "deploy" | "it works"
-        | "works" | "working" | "." | "" | "asdf" | "final" | "ok" | "oops" | "merge branch 'main'" | "merge branch 'master'"
-        | "bump version" | "release" | "hello world" | "start" | "started" | "setup" | "project setup" | "first version" => true,
+/// How two commit messages are compared: whitespace collapsed, ASCII lowercase, no final `.`, `!` or `…`.
+pub fn normalise(raw: str) -> str {
+    let s = std.text.ascii_lower_str(clean(raw, 200))
+    loop {
+        if s.ends_with("…") { s = s[0..s.len() - "…".len()].clone() }
+        else if s.ends_with(".") || s.ends_with("!") || s.ends_with(" ") { s = s[0..s.len() - 1].clone() }
+        else { break }
+    }
+    s
+}
+
+/// Messages so common that they say nothing about a project. Exact matches of `normalise` only;
+/// the list is section 7 of the methodology.
+pub fn is_generic(text: str) -> bool {
+    match text {
+        "initial commit" | "first commit" | "init" | "initial" | "initial version" | "initial import" | "start" | "begin"
+        | "setup" | "project setup" | "initial commit from create next app" | "initialize project using create react app"
+        | "wip" | "work in progress" | "fix" | "fixes" | "fixed" | "fix bug" | "fix bugs" | "bug fix" | "bugfix" | "bug fixes"
+        | "hotfix" | "fix typo" | "typo" | "typos" | "fix build" | "fix tests" | "fix test" | "fix ci" | "fix lint" | "fix it"
+        | "small fix" | "small fixes" | "minor fix" | "minor fixes" | "quick fix" | "update" | "updates" | "updated"
+        | "update readme" | "update readme.md" | "readme" | "readme.md" | "add readme" | "add readme.md" | "create readme.md"
+        | "change" | "changes" | "minor changes" | "small changes" | "more changes" | "more" | "stuff" | "misc" | "tweak"
+        | "tweaks" | "cleanup" | "clean up" | "refactor" | "refactoring" | "test" | "tests" | "testing" | "add tests" | "lint"
+        | "format" | "formatting" | "style" | "styling" | "docs" | "update docs" | "temp" | "tmp" | "asdf" | "foo" | "save"
+        | "checkpoint" | "backup" | "commit" | "final" | "final commit" | "done" | "finished" | "last commit" | "it works"
+        | "works" | "working" | "almost done" | "deploy" | "bump version" | "update dependencies" | "add license"
+        | "add gitignore" | "update gitignore" => true,
         _ => false,
     }
+}
+
+/// The words of `s`: runs of letters and digits, ASCII lowercase.
+pub fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let low = std.text.ascii_lower_str(s)
+    let from: u64 = 0
+    for i in 0..low.len() + 1 {
+        if i < low.len() && (std.text.is_ascii_alnum(low.byte(i)) || low.byte(i) >= 128) { continue }
+        if i > from { out.push(low[from..i].clone()) }
+        from = i + 1
+    }
+    out
 }

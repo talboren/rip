@@ -29,7 +29,7 @@ pub fn local(t: i64, tz_min: i64) -> Local {
 }
 
 /// Git allows any four digits; real offsets stay within fourteen hours.
-pub fn sane_tz(min: i32) -> i64 { if min < -840 || min > 840 { 0 } else { min.to_i64() } }
+pub fn sane_tz(min: i32) -> i32 { if min < -840 || min > 840 { 0 } else { min } }
 
 pub fn date_of(t: i64, tz_min: i64) -> std.time.Date { std.time.civil_from_days(local(t, tz_min).day) }
 

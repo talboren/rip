@@ -1,0 +1,32 @@
+namespace ripgit
+
+priv fn sample() -> Report {
+    let p = Body { path: "/x", name: "日本語プロジェクトのとても長い名前です", root: "", status: "abandoned", born: .Some(1770120000), died: 1770130000, sign: 1770130000, commits: 4, last_words: "a rather long last commit message that will not fit on narrow screens", by_hour: Vec.filled(24, 0), by_weekday: Vec.filled(7, 0) }
+    let all: Vec<Body> = [move p]
+    let s = summarise(all, false)
+    let t = tell(all, [], .Some(2026), 1798718400)
+    Report {
+        generated_at: 1798718400, anonymous: false, period: Period { kind: "year", year: .Some(2026), label: "2026" },
+        author: Author { mode: "auto", identities: 1 },
+        scan: Scan { ms: 1234, repos_found: 9, repos_analyzed: 1, skipped: [Skip { reason: "no_commits_by_you", count: 8 }] },
+        rules: Rules {}, epitaph: epitaph(all, s, t, .Some(2026)), insights: insights(s, t, "", .Some(2026)), summary: s,
+        projects: projects_of(all, "", 1798718400, false),
+    }
+}
+
+test "the summary fits any width" {
+    for w in [10u64, 24, 40, 57, 58, 80, 300] {
+        let out = render(sample(), Extras { broken: ["/a/very/long/path/to/a/broken/repository/somewhere: damaged"] }, w, false)
+        for line in out.lines() { assert width(line) <= std.num.clamp(w, 24, 84) }
+    }
+}
+
+test "without colour there isn't one escape code" {
+    assert !render(sample(), Extras {}, 80, false).contains("\u{1b}")
+    assert render(sample(), Extras {}, 80, true).contains("\u{1b}[")
+}
+
+test "wrapping keeps every word" {
+    assert wrap("one two three", 7) == ["one two", "three"]
+    assert wrap("", 7).is_empty()
+}

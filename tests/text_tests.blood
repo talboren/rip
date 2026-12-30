@@ -1,0 +1,65 @@
+namespace ripgit
+
+test "escape sequences and control characters never survive" {
+    assert clean("a\u{1b}[31mred\u{1b}[0m b", 80) == "ared b"
+    assert clean("x\u{1b}]0;title\u{7}y", 80) == "xy"
+    assert clean("x\u{1b}]8;;http://a\u{1b}\\link", 80) == "xlink"
+    assert clean("un\u{1b}]terminated", 80) == "unterminated"
+    assert clean("tail\u{1b}", 80) == "tail"
+    assert clean("tail\u{1b}[", 80) == "tail"
+    assert clean("c1\u{9b}31m", 80) == "c131m"
+    assert clean("a\u{202e}b\u{200b}c\u{0}d", 80) == "abcd"
+}
+
+test "whitespace collapses into one line" {
+    assert clean("  one\r\n\ttwo\n\nthree  ", 80) == "one two three"
+    assert clean("", 80) == ""
+    assert clean("\n\t ", 80) == ""
+}
+
+test "long text is cut on a character, not inside one" {
+    assert clean("日本語のコミット", 4) == "日本語…"
+    assert clean("abcd", 4) == "abcd"
+}
+
+test "columns count wide characters twice" {
+    assert width("日本") == 4
+    assert width("é") == 1
+    assert fit("日本語", 5) == "日本…"
+    assert fit("abc", 0) == ""
+    assert pad("ab", 4) == "ab  "
+    assert pad_left("7", 3) == "  7"
+}
+
+test "durations round down" {
+    assert duration(0) == "under a minute"
+    assert duration(-5) == "under a minute"
+    assert duration(60) == "1 minute"
+    assert duration(90 * 60 - 1) == "89 minutes"
+    assert duration(90 * 60) == "1 hour"
+    assert duration(48 * 3600 - 1) == "47 hours"
+    assert duration(48 * 3600) == "2 days"
+    assert duration(60 * DAY - 1) == "59 days"
+    assert duration(60 * DAY) == "1 month"
+    assert duration(730 * DAY) == "2.0 years"
+}
+
+test "thousands are separated" {
+    assert thousands(0) == "0"
+    assert thousands(999) == "999"
+    assert thousands(1304) == "1,304"
+    assert thousands(1234567) == "1,234,567"
+}
+
+test "commit messages are generic only on an exact match" {
+    assert normalise("  Initial   Commit!!. ") == "initial commit"
+    assert normalise("Done…") == "done"
+    assert is_generic(normalise("WIP."))
+    assert !is_generic(normalise("fix acme login"))
+    assert !is_generic(normalise("Merge branch 'main'"))
+    assert !is_generic("")
+}
+
+test "words split on anything that isn't a letter or digit" {
+    assert words("Final-final_v2: DONE") == ["final", "final", "v2", "done"]
+}

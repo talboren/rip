@@ -1,0 +1,52 @@
+namespace ripgit
+
+test "a global config yields its identities" {
+    let c = parse_config(std.bytes.of_str("[user]\n\tname = Maya Fixture\n\temail = Maya@Example.com\n[github]\n\tuser = Maya\n[protocol \"file\"]\n\tallow = always\n[remote \"origin\"]\n\turl = git@GitHub.com:Me/App.git\n"))
+    assert c.emails.len() == 1
+    assert c.names.len() == 1
+    assert c.logins.len() == 1
+    assert c.has_remote
+    assert normal_remote(c.remote) == "github.com/Me/App"
+    let id = Identity {}
+    id.add(c)
+    assert id.owns("someone", "maya@example.com")
+    assert id.owns("maya fixture", "other@x")
+    assert id.owns("m", "123+maya@users.noreply.github.com")
+    assert !id.owns("sam", "sam@example.org")
+}
+
+test "one server address has one spelling" {
+    for url in ["https://github.com/me/app", "https://token@github.com/me/app.git/", "ssh://git@github.com/me/app.git", "git@github.com:me/app.git", "HTTPS://GitHub.com/me/app"] {
+        assert normal_remote(url) == "github.com/me/app"
+    }
+    assert normal_remote("https://github.com/Me/app") != normal_remote("https://github.com/me/app")
+    assert normal_remote("../app.git") == ""
+    assert normal_remote("/srv/git/app.git") == "/srv/git/app"
+}
+
+test "names that many people share identify nobody" {
+    let id = Identity {}
+    id.add(parse_config(std.bytes.of_str("[user]\nname = Test User\n")))
+    id.add(parse_config(std.bytes.of_str("[user]\nname = Sam\n")))
+    assert id.is_empty()
+}
+
+test "--author takes an email, a name or both" {
+    let id = Identity {}
+    id.add_author("Maya F <M@X.dev>")
+    id.add_author("Sam Other")
+    assert id.owns("anyone", "m@x.dev")
+    assert id.owns("sam other", "")
+    assert !id.owns("maya f", "other@x.dev")
+}
+
+test "a damaged config keeps what came before the damage" {
+    let c = parse_config(std.bytes.of_str("[user]\nemail = a@b.c\n[[[\nemail = d@e.f\n"))
+    assert c.emails.len() == 1
+}
+
+test "storage formats are recognised" {
+    let c = parse_config(std.bytes.of_str("[extensions]\nrefStorage = reftable\nobjectFormat = sha256\n"))
+    assert c.reftable
+    assert c.sha256
+}

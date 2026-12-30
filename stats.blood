@@ -1,0 +1,325 @@
+namespace ripgit
+
+priv fn is_dead(b: Body) -> bool { b.status == "abandoned" }
+
+/// The project ahead of all others by `score`; the earliest in list order wins a tie.
+priv fn leader(all: Vec<Body>, score: Body -> Option<i64>) -> Option<str> {
+    let best: Option<u64> = .None
+    let top: i64 = 0
+    for i in 0..all.len() {
+        if score(all[i]) is .Some(s) { if best.is_none() || s > top { best = .Some(i); top = s } }
+    }
+    if best is .Some(i) { .Some("p${i + 1}") } else { .None }
+}
+
+priv fn commonest(messages: Vec<str>, only_generic: bool) -> Option<Phrase> {
+    let tally: Map<str, u64> = Map.new()
+    for m in messages {
+        let k = normalise(m)
+        if k.is_empty() || (only_generic && !is_generic(k)) { continue }
+        let had = tally.get_cloned(k) ?? 0
+        tally.insert(k, had + 1)
+    }
+    let best = Phrase { text: "", count: 0, generic: false }
+    tally.for_each { k, n =>
+        let g = is_generic(k)
+        let wins = n > best.count || (n == best.count && ((g && !best.generic) || (g == best.generic && k.cmp(best.text) is .Less)))
+        if wins { best = Phrase { text: k.clone(), count: n, generic: g } }
+    }
+    if best.count < 2 { .None } else { .Some(best) }
+}
+
+priv fn top_language(all: Vec<Body>) -> Option<Named> {
+    let tally: Map<str, (u64, u64)> = Map.new()
+    for b in all {
+        if !is_dead(b) { continue }
+        if b.tree is .Some(t) { if t.language is .Some(l) {
+            let had = tally.get_cloned(l) ?? (0, 0)
+            tally.insert(l.clone(), (had.0 + 1, had.1 + b.commits))
+        } }
+    }
+    let best = ""
+    let top: (u64, u64) = (0, 0)
+    tally.for_each { k, n =>
+        if n.0 > top.0 || (n.0 == top.0 && (n.1 > top.1 || (n.1 == top.1 && k.cmp(best) is .Less))) { best = k.clone(); top = n }
+    }
+    if top.0 == 0 { .None } else { .Some(Named { name: best, count: top.0 }) }
+}
+
+pub fn median(values: Vec<i64>) -> Option<i64> {
+    let v = values.clone()
+    if v.is_empty() { return .None }
+    v.sort()
+    let m = v.len() / 2
+    .Some(if v.len() % 2 == 1 { v[m] } else { (v[m - 1] + v[m]) / 2 })
+}
+
+priv fn peak(xs: Vec<u64>) -> Option<u64> {
+    let best: Option<u64> = .None
+    let top: u64 = 0
+    for i in 0..xs.len() { if xs[i] > top { top = xs[i]; best = .Some(i) } }
+    best
+}
+
+priv fn born_at(b: Body) -> Option<Local> { if b.born is .Some(t) { .Some(local(t, b.tz)) } else { .None } }
+priv fn after_midnight(b: Body) -> bool { if born_at(b) is .Some(l) { l.hour < 5 } else { false } }
+priv fn on_weekend(b: Body) -> bool { if born_at(b) is .Some(l) { l.weekday == 0 || l.weekday == 6 } else { false } }
+
+/// Section 4. `all` is already in id order.
+pub fn summarise(all: Vec<Body>, anonymous: bool) -> Summary {
+    let s = Summary { started: all.len(), by_hour: Vec.filled(24, 0), by_weekday: Vec.filled(7, 0), deaths_by_month: Vec.filled(12, 0) }
+    let lives: Vec<i64> = []
+    let firsts: Vec<str> = []
+    let lasts: Vec<str> = []
+    for b in all {
+        match b.status {
+            "abandoned" => { s.abandoned += 1 }
+            "dormant" => { s.dormant += 1 }
+            "young" => { s.young += 1 }
+            "finished" => { s.finished += 1 }
+            _ => { s.active += 1 }
+        }
+        s.commits_total += b.commits
+        if b.resurrections > 0 { s.resurrected += 1 }
+        if b.longest_gap is .Some(g) { s.longest_gap_s = .Some(std.num.max(g, s.longest_gap_s ?? 0)) }
+        if after_midnight(b) { s.after_midnight += 1 }
+        for h in 0..24 { s.by_hour[h] += b.by_hour[h] }
+        for d in 0..7 { s.by_weekday[d] += b.by_weekday[d] }
+        firsts.push(b.first_words.clone())
+        if !is_dead(b) { continue }
+        if b.commits == 1 { s.one_commit += 1 }
+        if b.lifespan() is .Some(life) {
+            lives.push(life)
+            if life < DAY { s.dead_within_day += 1 }
+            if life < 7 * DAY { s.dead_within_week += 1 }
+        }
+        s.commits_in_abandoned += b.commits
+        s.deaths_by_month[month_of(b.died, b.tz)] += 1
+        lasts.push(b.last_words.clone())
+    }
+    s.median_lifespan_s = median(lives)
+    s.peak_hour = peak(s.by_hour)
+    s.peak_weekday = peak(s.by_weekday)
+    s.top_language_abandoned = top_language(all)
+    s.common_first = commonest(firsts, anonymous)
+    s.common_last = commonest(lasts, anonymous)
+    s.longest = leader(all, { b => if is_dead(b) { b.lifespan() } else { .None } })
+    s.shortest = leader(all, { b => if is_dead(b) && b.commits >= 2 { if b.lifespan() is .Some(l) { .Some(0 - l) } else { .None } } else { .None } })
+    // Files break a tie on commits; no tree has 2^31 of them.
+    s.biggest = leader(all, { b =>
+        let files: u64 = if b.tree is .Some(t) { t.files } else { 0 }
+        if is_dead(b) { .Some(b.commits.to_i64() * 2_147_483_648 + files.to_i64()) } else { .None }
+    })
+    s
+}
+
+/// The numbers behind sections 5 and 6 that the summary doesn't carry.
+pub struct Tells {
+    pub rebound: u64 = 0
+    pub january: u64 = 0
+    pub january_dead: u64 = 0
+    pub january_lost: u64 = 0
+    pub settled: u64 = 0
+    pub second_week: u64 = 0
+    pub final_words: u64 = 0
+    pub gap: i64 = 0
+    pub after_gap: u64 = 0
+    pub midnight_dead: u64 = 0
+    pub weekend: u64 = 0
+    pub weekend_lost: u64 = 0
+    pub readme_only: u64 = 0
+    pub readme_commits: u64 = 0
+    pub with_language: u64 = 0
+    pub resurrected_dead: u64 = 0
+    pub ended_on_fix: u64 = 0
+    pub older_deaths: u64 = 0
+}
+
+/// `rest` holds the user's projects outside the period; `year` is `None` in the all view.
+pub fn tell(all: Vec<Body>, rest: Vec<Body>, year: Option<i64>, now: i64) -> Tells {
+    let t = Tells {}
+    for i in 0..all.len() {
+        let b = all[i]
+        let dead = is_dead(b)
+        t.readme_commits += b.readme_commits
+        if b.longest_gap is .Some(g) { if g > t.gap { t.gap = g; t.after_gap = b.after_gap } }
+        if dead && b.resurrections > 0 { t.resurrected_dead += 1 }
+        if dead && after_midnight(b) { t.midnight_dead += 1 }
+        if on_weekend(b) {
+            t.weekend += 1
+            let weekdays: u64 = 0
+            for d in 1..6 { weekdays += b.by_weekday[d] }
+            if dead && weekdays == 0 { t.weekend_lost += 1 }
+        }
+        if b.born is .Some(born) {
+            let life = b.died - born
+            if now - born >= 90 * DAY { t.settled += 1; if life >= 7 * DAY { t.second_week += 1 } }
+            if year is .Some(y) {
+                let d = date_of(born, b.tz)
+                let day: u64 = d.day.to_u64()
+                if month_of(born, b.tz) == 0 && day <= 14 {
+                    t.january += 1
+                    if dead && year_of(b.died, b.tz) == y && month_of(b.died, b.tz) == 0 { t.january_lost += 1 }
+                }
+            }
+        }
+        if !dead { continue }
+        let said = words(b.last_words)
+        for w in ["final", "finally", "done", "finished", "complete"] { if said.contains(w) { t.final_words += 1; break } }
+        if said.get_cloned(0) is .Some(w) { if normalise(b.last_words).starts_with(w) && (w == "fix" || w == "fixes" || w == "fixed") { t.ended_on_fix += 1 } }
+        if b.tree is .Some(tree) {
+            if tree.readme_only { t.readme_only += 1 }
+            if tree.language.is_some() { t.with_language += 1 }
+        }
+        for j in 0..all.len() {
+            if j == i { continue }
+            if all[j].born is .Some(next) { if next - b.died > 0 && next - b.died <= DAY { t.rebound += 1; break } }
+        }
+    }
+    if year is .Some(y) {
+        for b in rest {
+            if is_dead(b) && year_of(b.died, b.tz) == y && (born_year(b) ?? y) < y { t.older_deaths += 1 }
+        }
+    }
+    t
+}
+
+/// "in 2026" or "on record".
+pub fn period_words(year: Option<i64>) -> str { if year is .Some(y) { "in $y" } else { "on record" } }
+
+/// "3 projects", "1 project".
+priv fn projects(n: u64) -> str { count_of(n, "project") }
+priv fn has(n: u64) -> str { if n == 1 { "has" } else { "have" } }
+
+priv fn carve(id: str, title: str, line: str) -> Epitaph { Epitaph { id: id.clone(), title: title.clone(), line: line.clone() } }
+
+/// Section 6: exactly one, first match wins.
+pub fn epitaph(all: Vec<Body>, s: Summary, t: Tells, year: Option<i64>) -> Epitaph {
+    let n = s.started
+    let a = s.abandoned
+    let N = thousands(n)
+    let A = thousands(a)
+    if n == 0 { return carve("empty-plot", "The Empty Plot", "No new projects ${period_words(year)}. Either you rested, or Git was not told.") }
+    if n == 1 {
+        let c = count_of(all[0].commits, "commit")
+        let line = match all[0].status {
+            "abandoned" => if all[0].commits == 1 { "One project, one commit. It said what it came to say." } else { "One project, $c, then quiet. At least it had your full attention." },
+            "dormant" => "One project, currently resting. We would not want to wake it.",
+            "young" => "One project, under two weeks old. We will not be measuring it for a stone.",
+            "finished" => "One project, and you marked it finished. We have nothing to add.",
+            _ => "One project, $c, still breathing. This is a graveyard. Please behave.",
+        }
+        return carve("one-true-repo", "One True Repo", line)
+    }
+    if n <= 4 {
+        let line = if s.young == n { "$N projects, all under two weeks old. Far too early for flowers." }
+            else if a == 0 { "$N projects, none abandoned. We dug for nothing." }
+            else if a == n { "$N projects, all quiet now. A small service, close friends only." }
+            else { "$N projects, $A gone quiet. A tasteful amount." }
+        return carve("family-plot", "The Small Family Plot", line)
+    }
+    if s.finished >= 3 && s.finished * 4 >= n {
+        return carve("suspected-finisher", "The Suspected Finisher", "You marked ${thousands(s.finished)} of $N projects as finished. We have only your word for it.")
+    }
+    if a == 0 { return carve("groundskeeper", "The Groundskeeper", "$N projects started, none abandoned. A cemetery with nothing but lawn.") }
+    if s.resurrected >= 3 && s.resurrected * 100 >= 15 * n {
+        let q = t.resurrected_dead
+        let tail = if q == 0 { "" } else { " ${thousands(q)} ${has(q)} gone quiet again." }
+        return carve("resurrection-specialist", "The Resurrection Specialist", "${projects(s.resurrected)} came back after 90 days or more of silence.$tail")
+    }
+    if s.one_commit >= 5 && s.one_commit * 10 >= 4 * a {
+        return carve("initial-commit-specialist", "The Initial Commit Specialist", "${thousands(s.one_commit)} of $A abandoned projects never reached a second commit. The first ones were excellent.")
+    }
+    if t.readme_commits >= 10 && t.readme_commits * 100 >= 15 * s.commits_total {
+        return carve("readme-writer", "Professional README Writer", "${thousands(t.readme_commits)} of ${thousands(s.commits_total)} commits mention the README. The documentation is survived by its author.")
+    }
+    if s.after_midnight >= 5 && s.after_midnight * 4 >= n {
+        let q = t.midnight_dead
+        let tail = if q == 0 { "" } else { " ${thousands(q)} ${has(q)} since gone quiet." }
+        return carve("midnight-architect", "The Midnight Architect", "${projects(s.after_midnight)} began after midnight.$tail")
+    }
+    if t.weekend >= 5 && t.weekend * 100 >= 55 * n {
+        return carve("weekend-entrepreneur", "The Weekend Entrepreneur", "${thousands(t.weekend)} of $N projects began on a weekend. Then came Monday.")
+    }
+    if year.is_some() && t.january >= 3 && t.january * 4 >= n {
+        return carve("january-optimist", "The January Optimist", "${thousands(t.january)} of $N projects began in the first two weeks of January. The year had other ideas.")
+    }
+    if t.ended_on_fix >= 5 && t.ended_on_fix * 4 >= a {
+        return carve("famous-last-fixer", "The Famous Last Fixer", "${thousands(t.ended_on_fix)} abandoned projects ended on a fix. History does not record whether it worked.")
+    }
+    if t.rebound >= 5 && t.rebound * 10 >= 4 * a {
+        return carve("fast-mover", "The Fast Mover", "${projects(t.rebound)} went quiet within a day of the next one starting. A brief period of mourning.")
+    }
+    let median = s.median_lifespan_s ?? 0
+    if a >= 5 && median >= 60 * DAY {
+        return carve("long-goodbye", "The Long Goodbye", "Your abandoned projects lasted a median of ${duration(median)}. You gave them every chance.")
+    }
+    if n >= 20 && a * 2 >= n {
+        return carve("serial-founder", "Serial Founder, Serial Abandoner", "$N projects started, $A abandoned. The founding is going very well.")
+    }
+    carve("eternal-optimist", "The Eternal Optimist", "$N projects started, $A gone quiet. The next one is different.")
+}
+
+priv fn note(mut to: Vec<Insight>, id: str, headline: str, text: str, safe: bool) {
+    to.push(Insight { id: id.clone(), headline: headline.clone(), text: text.clone(), share_safe: safe })
+}
+
+/// Section 5, in its order, without the one the epitaph already told.
+pub fn insights(s: Summary, t: Tells, epitaph: str, year: Option<i64>) -> Vec<Insight> {
+    let hidden = match epitaph {
+        "resurrection-specialist" => "long_gap",
+        "initial-commit-specialist" => "one_commit",
+        "midnight-architect" => "after_midnight",
+        "weekend-entrepreneur" => "weekend_only",
+        "january-optimist" => "january",
+        "famous-last-fixer" => "last_words",
+        "fast-mover" => "rebound",
+        _ => "",
+    }
+    let out: Vec<Insight> = []
+    if t.rebound >= 3 {
+        note(mut out, "rebound", thousands(t.rebound), "${projects(t.rebound)} went quiet within a day of you starting another. You were not single for long.", true)
+    }
+    if s.common_last is .Some(p) { if p.count >= 3 {
+        let tail = if p.text.starts_with("fix") { " History does not record whether it did." } else { "" }
+        note(mut out, "last_words", thousands(p.count), "${thousands(p.count)} abandoned projects ended with the commit \"${p.text}\".$tail", p.generic)
+    } }
+    if t.settled >= 5 && t.second_week < t.settled {
+        let of = "${thousands(t.second_week)} of ${thousands(t.settled)}"
+        note(mut out, "second_week", of, "$of projects saw a commit after their first week. The rest had a very good weekend.", true)
+    }
+    if t.january_lost >= 2 {
+        note(mut out, "january", thousands(t.january_lost), "${projects(t.january)} began in the first two weeks of January. ${thousands(t.january_lost)} never saw February.", true)
+    }
+    if t.final_words >= 2 {
+        note(mut out, "final_words", thousands(t.final_words), "${thousands(t.final_words)} abandoned projects have \"final\", \"done\" or similar in their last commit. In a way, they were right.", true)
+    }
+    if s.one_commit >= 2 {
+        note(mut out, "one_commit", thousands(s.one_commit), "${thousands(s.one_commit)} abandoned projects have exactly one commit. No notes.", true)
+    }
+    if t.gap >= 90 * DAY {
+        let tail = if t.after_gap <= 3 { " It was good to catch up." } else { "" }
+        note(mut out, "long_gap", duration(t.gap), "You returned to a project after ${duration(t.gap)} of silence and made ${thousands(t.after_gap)} more ${if t.after_gap == 1 { "commit" } else { "commits" }}.$tail", true)
+    }
+    if s.after_midnight >= 3 {
+        let q = t.midnight_dead
+        let tail = if q == 0 { "" } else { " ${thousands(q)} ${has(q)} since gone quiet." }
+        note(mut out, "after_midnight", thousands(s.after_midnight), "${projects(s.after_midnight)} began between midnight and 5 am.$tail", true)
+    }
+    if t.weekend_lost >= 3 {
+        note(mut out, "weekend_only", thousands(t.weekend_lost), "${projects(t.weekend)} began on a weekend. ${thousands(t.weekend_lost)} never met a Monday to Friday.", true)
+    }
+    if t.readme_only >= 2 {
+        note(mut out, "readme_only", thousands(t.readme_only), "${thousands(t.readme_only)} abandoned projects contain a README and nothing to read about.", true)
+    }
+    if s.top_language_abandoned is .Some(l) { if l.count >= 3 {
+        note(mut out, "language", thousands(l.count), "${thousands(l.count)} of ${thousands(t.with_language)} abandoned projects were mostly ${l.name}. The language is not a suspect.", true)
+    } }
+    if t.older_deaths >= 1 {
+        let n = t.older_deaths
+        let tail = if n == 1 { "It is not in the numbers above." } else { "They are not in the numbers above." }
+        note(mut out, "older_deaths", thousands(n), "${thousands(n)} older ${if n == 1 { "project" } else { "projects" }} also went quiet ${period_words(year)}. $tail", true)
+    }
+    out.retain { i => i.id != hidden }
+    out
+}

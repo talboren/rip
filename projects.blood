@@ -1,0 +1,149 @@
+namespace ripgit
+
+/// Numbers repositories so that clones of one project share a number.
+pub fn group(hs: Vec<History>) -> Vec<u64> {
+    let of = Vec.from_fn(hs.len(), { i => i })
+    let remotes: Map<str, u64> = Map.new()
+    let roots: Map<str, Vec<u64>> = Map.new()
+    for i in 0..hs.len() {
+        let h = hs[i]
+        if !h.remote.is_empty() {
+            if remotes.get_cloned(h.remote) is .Some(j) { join(mut of, i, j) } else { remotes.insert(h.remote.clone(), i) }
+        }
+        if h.root.is_empty() { continue }
+        let kin = roots.get_cloned(h.root) ?? []
+        for j in kin {
+            // One template can start two projects: the root alone doesn't make them clones.
+            let other = hs[j]
+            if holds(h.ids, other.tip) || holds(other.ids, h.tip) { join(mut of, i, j) }
+        }
+        kin.push(i)
+        roots.insert(h.root.clone(), kin)
+    }
+    of
+}
+
+priv fn holds(sorted: Vec<u64>, id: u64) -> bool { (try { let _ = sorted.binary_search(id)?; true } catch { NotFound { .. } => false }) }
+
+priv fn join(mut of: Vec<u64>, a: u64, b: u64) {
+    let from = std.num.max(of[a], of[b])
+    let to = std.num.min(of[a], of[b])
+    for i in 0..of.len() { if of[i] == from { of[i] = to } }
+}
+
+@derive(Copy)
+priv struct Row { priv repo: u64, priv rec: Rec }
+
+priv fn mine_in(h: History) -> (u64, i64) {
+    let n: u64 = 0
+    let last: i64 = 0
+    for r in h.commits { if r.mine { n += 1; last = std.num.max(last, r.t) } }
+    (n, last)
+}
+
+/// The clone that names the project: most of your commits, then the latest, then path order.
+priv fn main_clone(hs: Vec<History>, members: Vec<u64>) -> u64 {
+    let best = members[0]
+    for m in members {
+        let (an, at) = mine_in(hs[m])
+        let (bn, bt) = mine_in(hs[best])
+        if an > bn || (an == bn && (at > bt || (at == bt && hs[m].path.cmp(hs[best].path) is .Less))) { best = m }
+    }
+    best
+}
+
+/// Pools the clones in `members` and describes the project, or says why it isn't the user's.
+pub fn describe(hs: Vec<History>, members: Vec<u64>, rules: Rules) -> Result<Body, str> {
+    let lead = main_clone(hs, members)
+    let h = hs[lead]
+    let order: Vec<u64> = [lead]
+    for m in members { if m != lead { order.push(m) } }
+    let whole: Option<u64> = .None
+    let rows: Vec<Row> = []
+    let copies: Set<u64> = Set.new()
+    let sign: i64 = 0
+    for m in order {
+        if whole.is_none() && !hs[m].shallow { whole = .Some(m) }
+        for rec in hs[m].commits {
+            sign = std.num.max(sign, rec.sign)
+            if copies.insert(rec.key) { rows.push(Row { repo: m, rec }) }
+        }
+    }
+    let mine: u64 = 0
+    let founder = false
+    let people: Set<u64> = Set.new()
+    for r in rows {
+        if r.rec.mine { mine += 1 }
+        let _ = people.insert(r.rec.who)
+        if whole is .Some(w) { if r.rec.mine && r.rec.id == hs[w].root_key { founder = true } }
+    }
+    if mine == 0 { return .Err("no_commits_by_you") }
+    if mine * 2 < rows.len() && !(founder && mine * 4 >= rows.len()) { return .Err("not_yours") }
+
+    let dated: Vec<Row> = []
+    for r in rows { if r.rec.mine && r.rec.t != 0 { dated.push(r) } }
+    if dated.is_empty() { return .Err("bad_dates") }
+    dated.sort_by { a, b => order_of(a.rec, b.rec) }
+    let first = dated[0]
+    let last = dated[dated.len() - 1]
+    let b = Body {
+        path: h.path.clone(), name: h.name.clone(), root: (if whole is .Some(w) { hs[w].root.clone() } else { "" }), shallow: whole.is_none(),
+        born: .Some(first.rec.t), died: last.rec.t, tz: first.rec.tz.to_i64(), sign, commits: mine, contributors: people.len(),
+        first_words: hs[first.repo].subjects[first.rec.subject].clone(), last_words: hs[last.repo].subjects[last.rec.subject].clone(),
+        tree: h.tree.clone(), has_remote: h.has_remote, tags: h.tags,
+        by_hour: Vec.filled(24, 0), by_weekday: Vec.filled(7, 0),
+    }
+    for m in members { b.paths.push(hs[m].path.clone()) }
+    let days: Set<i64> = Set.new()
+    let before: Option<i64> = .None
+    for r in dated {
+        let at = local(r.rec.t, r.rec.tz.to_i64())
+        let _ = days.insert(at.day)
+        b.by_hour[at.hour] += 1
+        b.by_weekday[at.weekday] += 1
+        if before is .Some(p) {
+            let gap = r.rec.t - p
+            if gap >= rules.resurrection_gap_days.to_i64() * DAY { b.resurrections += 1 }
+            if gap > (b.longest_gap ?? -1) { b.longest_gap = .Some(gap); b.after_gap = 0 }
+            b.after_gap += 1
+        }
+        before = .Some(r.rec.t)
+    }
+    b.active_days = days.len()
+    for r in rows {
+        if r.rec.mine && std.text.lower(hs[r.repo].subjects[r.rec.subject]).contains("readme") { b.readme_commits += 1 }
+    }
+    if b.shallow {
+        b.born = .None
+        b.longest_gap = .None
+        b.resurrections = 0
+        b.first_words = ""
+    }
+    .Ok(b)
+}
+
+priv fn order_of(a: Rec, b: Rec) -> Ordering {
+    if a.t != b.t { return a.t.cmp(b.t) }
+    if a.rank != b.rank { return a.rank.cmp(b.rank) }
+    a.id.cmp(b.id)
+}
+
+/// Section 2 of the methodology, first match wins. `born` is `None` for a shallow clone.
+pub fn classify(born: Option<i64>, died: i64, sign: i64, now: i64, r: Rules) -> str {
+    let silent = now - sign
+    if born is .Some(b) {
+        if now - b < days_s(r.young_days) { return "young" }
+        if died - b < days_s(r.quick_life_days) && silent >= days_s(r.quick_silence_days) { return "abandoned" }
+    }
+    if silent >= days_s(r.silence_days) { "abandoned" } else if silent >= days_s(r.dormant_days) { "dormant" } else { "active" }
+}
+
+priv fn days_s(n: u64) -> i64 { n.to_i64() * DAY }
+
+/// Earliest birth first, unknown births last, then path in byte order.
+pub fn born_first(a: Body, b: Body) -> Ordering {
+    let (x, y) = (a.born ?? std.i64.MAX, b.born ?? std.i64.MAX)
+    if x != y { x.cmp(y) } else { a.path.cmp(b.path) }
+}
+
+pub fn born_year(b: Body) -> Option<i64> { if b.born is .Some(t) { .Some(year_of(t, b.tz)) } else { .None } }

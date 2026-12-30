@@ -20,9 +20,10 @@ pub fn open_found(found: Found) -> Opened needs { std.sys.Fs } {
         if found.bare { git.open_bare(real)? } else { git.open(real)? }
     } catch {
         std.sys.IoError { kind, .. } => return .Bad(if kind is .Denied | .NotPermitted { "unreadable" } else { "corrupt" }),
-        git.Error.NotARepo | git.Error.BadGitFile => return .Bad("corrupt"),
-        _ => return .Bad("corrupt"),
+        e => return .Bad(git_reason(e)),
     }
+    // A submodule's Git folder lives inside its parent's, without a `commondir`.
+    if !found.bare && repo.git_dir == repo.common_dir && repo.git_dir.contains("/.git/modules/") { return .Bad("submodule") }
     if !found.bare && (repo.bare || repo.root != real) { return .Bad("corrupt") }
     let raw = std.sys.Fs.read_regular_bounded(std.path.join(repo.common_dir, "config"), 1_048_576) catch {
         std.sys.IoError { kind: .NotFound, .. } => std.bytes.Bytes.new(),
@@ -31,6 +32,8 @@ pub fn open_found(found: Found) -> Opened needs { std.sys.Fs } {
     }
     .Ready(Candidate { path: found.path.clone(), config: parse_config(raw.view_of()), repo: move repo })
 }
+
+priv fn git_reason(e: git.Error) -> str { if e is .UnsupportedFormat { "unsupported_format" } else { "corrupt" } }
 
 /// Names the storage format behind a failed read, when it is one the `git` package can't read.
 priv fn blame(c: Candidate, fallback: str) -> str needs { std.sys.Fs } {
@@ -49,129 +52,114 @@ priv fn blame(c: Candidate, fallback: str) -> str needs { std.sys.Fs } {
         let got = std.sys.Fs.read_at(fd, 0, 8, mut raw) ?? 0
         std.sys.Fs.close(move fd) ?? ()
         // Version 1 indexes have no signature; they start with the fan-out table.
-        if got == 8 && std.bytes.load_u32_be(raw.view_of(), 0) != 0xFF744F63 { return "unsupported_pack_index_v1" }
+        if got == 8 && std.bytes.load_u32_be(raw.view_of(), 0) != 0xFF744F63 { return "unsupported_pack_index" }
     }
     if midx { "unsupported_multi_pack_index" } else { fallback.clone() }
 }
 
-@derive(Copy)
-priv struct Moment {
-    priv t: i64
-    priv tz: i64
+pub const EARLIEST: i64 = 631_152_000 // 1990-01-01
+
+/// Git's clocks are whatever the committing machine said. Returns when a commit was written, with
+/// 0 for "can't tell", and the latest believable time on it.
+pub fn date_commit(author: i64, committer: i64, now: i64) -> (i64, i64) {
+    let a = believable(author, now)
+    let c = believable(committer, now)
+    (if a != 0 { a } else { c }, std.num.max(a, c))
 }
 
-/// Counts gaps of at least `gap_s` between consecutive commits, and the longest gap of any size.
-pub fn gaps(sorted: [i64], gap_s: i64) -> (u64, i64) {
-    let found: u64 = 0
-    let longest: i64 = 0
-    for i in 1..std.num.max(sorted.len(), 1) {
-        let g = sorted[i] - sorted[i - 1]
-        if g >= gap_s { found += 1 }
-        if g > longest { longest = g }
-    }
-    (found, longest)
+priv fn believable(t: i64, now: i64) -> i64 {
+    if t < EARLIEST || t > now + DAY { 0 } else { std.num.min(t, now) }
 }
 
-/// Reads one repository's history: `HEAD` and every local branch, each commit once.
-pub fn read_repo(c: Candidate, id: Identity, rules: Rules, now: i64) -> Outcome needs { std.sys.Fs } {
+/// `name` and `email` are lowercase.
+pub fn is_bot(name: str, email: str) -> bool {
+    name.contains("[bot]") || email.contains("[bot]") || name == "dependabot" || name == "renovate" || name == "github-actions"
+}
+
+/// Reads one repository: every commit reachable from `HEAD`, local branches and remote branches.
+pub fn read_repo(c: Candidate, id: Identity, now: i64) -> Outcome needs { std.sys.Fs } {
     try {
-        read_history(c, id, rules, now)?
+        read_history(c, id, now)?
     } catch {
-        git.Error.UnsupportedFormat => .Skipped(blame(c, "unsupported_format")),
-        git.Error.ObjectNotFound => .Skipped(blame(c, "corrupt")),
-        std.sys.IoError { kind: .Denied, .. } => .Skipped("unreadable"),
-        std.sys.IoError { kind: .NotPermitted, .. } => .Skipped("unreadable"),
-        _ => .Skipped(blame(c, "corrupt")),
+        std.sys.IoError { kind, .. } => .Skipped(if kind is .Denied | .NotPermitted { "unreadable" } else { blame(c, "corrupt") }),
+        e => .Skipped(blame(c, git_reason(e))),
     }
 }
 
-priv fn read_history(c: Candidate, own: Identity, rules: Rules, now: i64) -> Outcome needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+@derive(Copy)
+priv enum Step { Enter(git.Oid), Leave(u64) }
+
+priv fn read_history(c: Candidate, id: Identity, now: i64) -> Outcome needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
     let store = git.object.Store.open(c.repo)?
     let head = git.refs.resolve_head_fmt(c.repo, store.format)?
-    let stack: Vec<git.Oid> = []
-    for b in git.refs.list_branches(c.repo)? {
-        if b.target is .Direct { oid } { stack.push(oid) }
+    let stack: Vec<Step> = []
+    let tip: Option<git.Oid> = head
+    for space in ["refs/remotes/", "refs/heads/"] {
+        for b in git.refs.list_refs(c.repo, space)? {
+            if b.target is .Direct { oid } {
+                // A stale branch whose commits are gone doesn't make the rest unreadable.
+                if !store.exists(oid) { continue }
+                stack.push(.Enter(oid))
+                if head.is_none() { tip = .Some(oid) }
+            }
+        }
     }
-    if head is .Some(h) { stack.push(h) }
-    if stack.is_empty() { return .Skipped("empty") }
-    let tip = stack[stack.len() - 1]
+    if head is .Some(h) { stack.push(.Enter(h)) }
+    let .Some(start) = tip else { return .Skipped("empty") }
 
-    // Emails set only in this repository are the user's as well.
-    let id = own.clone()
-    if id.patterns.is_empty() && !id.everyone { id.add(c.config) }
-
-    let f = Facts { path: c.path.clone(), name: display_name(c), tip: prefix(tip) }
+    let h = History {
+        path: c.path.clone(), name: display_name(c), bare: c.repo.bare, tip: prefix(start),
+        remote: normal_remote(c.config.remote), has_remote: c.config.has_remote,
+    }
     let seen: std.Set<git.Oid> = std.Set.new()
-    let people: std.Set<str> = std.Set.new()
-    let days: std.Set<i64> = std.Set.new()
-    let times: Vec<i64> = []
-    let first = Moment { t: 0, tz: 0 }
-    let last = Moment { t: 0, tz: 0 }
-    let root: Option<git.Oid> = .None
-    f.by_hour = Vec.filled(24, 0)
-    f.by_weekday = Vec.filled(7, 0)
-    while stack.try_pop() is .Some(oid) {
+    // First parent of each commit, to find the root.
+    let up: std.Map<git.Oid, git.Oid> = std.Map.new()
+    let mails: std.Set<u64> = std.Set.new()
+    let finished: u64 = 0
+    while stack.try_pop() is .Some(step) {
+        let oid = match step {
+            .Enter(o) => o,
+            // A commit is left only after all its ancestors, so ranks order parents first.
+            .Leave(row) => {
+                if row != std.u64.MAX { h.commits[row].rank = finished.to_u32() }
+                finished += 1
+                continue
+            }
+        }
         if !seen.insert(oid) { continue }
         let commit = store.read_commit(oid)?
-        f.ids.push(prefix(oid))
-        f.commits += 1
-        let mine = id.owns(commit.author.name, commit.author.email)
-        if mine { f.mine += 1 }
-        let who = std.text.lower(commit.author.email.trim())
-        let _ = people.insert(if who.is_empty() { std.text.lower(commit.author.name) } else { who })
-        if store.is_shallow(oid) { f.shallow = true }
-        else { for p in commit.parents { if !seen.contains(p) { stack.push(p) } } }
-
-        let t = commit.author.timestamp
-        // A clock at zero or in the future says nothing about when the work happened.
-        if t <= 0 || t > now + 2 * DAY { continue }
-        let tz = sane_tz(commit.author.tz_offset_min)
-        times.push(t)
-        let at = local(t, tz)
-        let _ = days.insert(at.day)
-        if mine {
-            f.by_hour[at.hour] += 1
-            f.by_weekday[at.weekday] += 1
+        h.ids.push(prefix(oid))
+        let name = std.text.lower(commit.author.name.trim())
+        let email = std.text.lower(commit.author.email.trim())
+        if is_bot(name, email) {
+            stack.push(.Leave(std.u64.MAX))
+        } else {
+            let mine = id.owns(name, email)
+            let mail = std.hash.xxh64(if email.is_empty() { name } else { email }, 0)
+            if mine { let _ = mails.insert(mail) }
+            let (t, sign) = date_commit(commit.author.timestamp, commit.committer.timestamp, now)
+            let subject: u64 = if mine { h.subjects.push(clean(commit.summary, 200)); h.subjects.len() - 1 } else { 0 }
+            stack.push(.Leave(h.commits.len()))
+            h.commits.push(Rec {
+                id: prefix(oid), key: std.hash.xxh64("${commit.author.timestamp} $email\n${commit.summary}", 1),
+                t, sign, tz: sane_tz(commit.author.tz_offset_min), who: if mine { 0 } else { mail }, rank: 0, subject: subject.to_u32(), mine,
+            })
         }
-        // Children are visited before parents, so on equal times the later visit is the older commit.
-        if first.t == 0 || t <= first.t {
-            first = Moment { t, tz }
-            root = .Some(oid)
-            f.root_mine = mine
-            f.first_words = clean(commit.summary, 200)
-        }
-        if t > last.t {
-            last = Moment { t, tz }
-            f.last_words = clean(commit.summary, 200)
-        }
+        if store.is_shallow(oid) { h.shallow = true; continue }
+        for p in commit.parents { if !seen.contains(p) { stack.push(.Enter(p)) } }
+        if commit.parents.get_cloned(0) is .Some(p) { up.insert(oid, p) }
     }
-    if f.mine == 0 { return .Skipped("no_commits_by_you") }
-    if f.shallow { f.root_mine = false }
-    else if root is .Some(r) { f.root = r.to_hex() }
-    if !f.root_mine && f.mine * 2 < f.commits { return .Skipped("mostly_others") }
-    if times.is_empty() { return .Skipped("no_valid_dates") }
-
-    times.sort_unstable()
-    f.ids.sort_unstable()
-    let (back, longest) = gaps(times.view_of(), rules.resurrection_gap_days.to_i64() * DAY)
-    f.resurrections = back
-    f.longest_gap_s = longest
-    f.born = first.t
-    f.died = last.t
-    f.tz_min = first.tz
-    f.last_tz = last.tz
-    f.active_days = days.len()
-    f.contributors = people.len()
-    f.has_remote = c.config.has_remote
-    f.remote = normal_remote(c.config.remote)
-    f.tags = git.refs.list_tags(c.repo)?.len()
-    let tally = measure_files(c, mut store, tip)
-    if tally is .Some(t) {
-        f.files = .Some(t.files)
-        f.size_bytes = .Some(t.bytes)
-        f.language = t.top()
-    }
-    .Read(f)
+    let root = start
+    while up.get_cloned(root) is .Some(p) { root = p }
+    if !h.shallow { h.root = root.to_hex() }
+    h.root_key = prefix(root)
+    let rc = store.read_commit(root)?
+    h.root_author = clean("${rc.author.name} <${rc.author.email}>", 120)
+    h.ids.sort_unstable()
+    h.emails = mails.items()
+    h.tags = git.refs.list_tags(c.repo)?.len()
+    if head is .Some(at) { h.tree = read_tree(c, mut store, at) } else { h.tree = .Some(Tree {}) }
+    .Read(h)
 }
 
 priv fn prefix(oid: git.Oid) -> u64 {
@@ -180,50 +168,45 @@ priv fn prefix(oid: git.Oid) -> u64 {
     v
 }
 
+/// A linked worktree is named after its repository, not after the branch folder it sits in.
 priv fn display_name(c: Candidate) -> str {
-    // A linked worktree is named after the project, not the branch folder.
-    let dir = if c.repo.git_dir != c.repo.common_dir && (std.path.file_name(c.repo.common_dir) ?? "") == ".git" {
-        std.path.parent(c.repo.common_dir) ?? c.path
-    } else { c.path.clone() }
+    let linked = c.repo.git_dir != c.repo.common_dir
+    let dir = if linked { c.repo.common_dir.clone() } else { c.path.clone() }
     let name = std.path.file_name(dir) ?? dir
-    if c.repo.bare && name.ends_with(".git") && name.len() > 4 { name = name[0..name.len() - 4].clone() }
+    if linked && name.starts_with(".") { name = std.path.file_name(std.path.parent(dir) ?? "") ?? name }
+    if (c.repo.bare || linked) && name.ends_with(".git") && name.len() > 4 { name = name[0..name.len() - 4].clone() }
     let shown = clean(name, 80)
     if shown.is_empty() { "(unprintable name)" } else { shown }
 }
 
-/// Tracked files and their sizes. The index already holds both; without one, the tree is walked.
-priv fn measure_files(c: Candidate, mut store: git.object.Store, tip: git.Oid) -> Option<Tally> needs { std.sys.Fs } {
-    if !c.repo.bare {
-        let ix: Option<git.index.Index> = try { .Some(git.index.read_with(c.repo.git_dir, git.index.Options {})?) } catch { _ => .None }
-        if ix is .Some(x) {
-            if x.len() > 0 {
-                let t = Tally {}
-                for i in 0..x.len() {
-                    if x.entry(i) is .Some(e) {
-                        if e.mode == git.index.MODE_GITLINK { continue }
-                        t.add(std.text.from_utf8_lossy(e.path(x)), e.size.to_u64())
-                    }
-                }
-                return .Some(t)
-            }
-        }
-    }
+/// The most entries of one tree worth listing.
+priv const MAX_TREE: u64 = 200_000
+
+/// Lists the `HEAD` tree. Sizes come from the index where it holds the same blob, which saves
+/// opening every object.
+priv fn read_tree(c: Candidate, mut store: git.object.Store, head: git.Oid) -> Option<Tree> needs { std.sys.Fs } {
+    let read: Option<git.index.Index> = if c.repo.bare { .None } else { try git.index.read_with(c.repo.git_dir, git.index.Options.with_oids()) }
+    let ix = read ?? git.index.Index.empty()
     let t = Tally {}
-    try {
-        let commit = store.read_commit(tip)?
-        let budget: u64 = 20_000
-        walk_tree(mut store, commit.tree, "", 64, mut budget, mut t)?
-        if budget == 0 { .None } else { .Some(t) }
-    } catch { _ => .None }
+    let budget = MAX_TREE
+    // Damaged trees cost the file counts, not the project.
+    let whole: Option<()> = try { walk_tree(mut store, store.read_commit(head)?.tree, "", 64, ix, mut budget, mut t)? }
+    if whole.is_some() && budget > 0 { .Some(t.tree()) } else { .None }
 }
 
-priv fn walk_tree(mut store: git.object.Store, tree: git.Oid, base: str, depth: u64, mut budget: u64, mut t: Tally) needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
-    if depth == 0 || budget == 0 { return }
+priv fn walk_tree(mut store: git.object.Store, tree: git.Oid, base: str, depth: u64, ix: git.index.Index, mut budget: u64, mut t: Tally) needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if depth == 0 { return }
     for e in store.read_tree(tree)?.entries {
         if budget == 0 { return }
         budget -= 1
         let path = if base.is_empty() { e.name.clone() } else { "$base/${e.name}" }
-        if e.is_dir() { walk_tree(mut store, e.oid, path, depth - 1, mut budget, mut t)? }
-        else if !e.is_gitlink() { t.add(path, store.read_header(e.oid)?.size) }
+        if e.is_dir() { walk_tree(mut store, e.oid, path, depth - 1, ix, mut budget, mut t)?; continue }
+        if e.is_gitlink() { continue }
+        let size: u64 = 0
+        if ix.find(path) is .Some(i) {
+            if ix.entry_oid(i) is .Some(o) && o == e.oid { if ix.entry(i) is .Some(x) { size = x.size.to_u64() } }
+        }
+        if size == 0 { size = store.read_header(e.oid)?.size }
+        t.add(path, size)
     }
 }

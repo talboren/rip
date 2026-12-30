@@ -1,0 +1,29 @@
+namespace ripgit
+
+test "no repository name can leave the script element" {
+    let s = script_safe("{\"n\":\"</script><!--&\u{2028}\u{2029}é日\"}")
+    assert s == "{\"n\":\"\\u003c/script\\u003e\\u003c!--\\u0026\\u2028\\u2029é日\"}"
+}
+
+test "the page has exactly one slot, and filling it keeps the rest" {
+    assert std.text.count(PAGE, ">$TOKEN<") == 1
+    let page = fill_page(PAGE, "{\"a\":\"$TOKEN\"}")
+    assert page.contains("<script type=\"application/json\" id=\"rip-data\">{\"a\":\"$TOKEN\"}</script>")
+    assert page.len() == PAGE.len() - TOKEN.len() + 20
+}
+
+test "paths under home are shortened, others left alone" {
+    assert tilde("/home/me/code", "/home/me") == "~/code"
+    assert tilde("/home/me", "/home/me") == "~"
+    assert tilde("/home/mel/x", "/home/me") == "/home/mel/x"
+    assert tilde("/x", "") == "/x"
+}
+
+test "anonymous projects carry no name, path or words" {
+    let b = Body { path: "/home/me/secret-idea", name: "secret-idea", root: "", first_words: "secret", last_words: "secret", status: "active", born: .Some(5), died: 9 }
+    let json = std.json.encode(projects_of([b.clone()], "/home/me", 10, true)[0])
+    assert !json.contains("secret")
+    assert json.contains("\"name\":\"Unnamed No. 1\"")
+    assert json.contains("\"path\":null,")
+    assert std.json.encode(projects_of([b], "/home/me", 10, false)[0]).contains("~/secret-idea")
+}

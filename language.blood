@@ -84,16 +84,25 @@ pub fn is_vendored(path: str) -> bool {
 pub struct Tally {
     pub files: u64 = 0
     pub bytes: u64 = 0
+    priv readmes: u64 = 0
+    /// Files besides a README, a licence and Git's own dotfiles.
+    priv others: u64 = 0
     priv by: std.Map<str, u64> = std.Map.new()
 }
 
 pub fn Tally.add(mut t: Tally, path: str, size: u64) {
     t.files += 1
     t.bytes += size
+    if path.starts_with("README") { t.readmes += 1 }
+    else if !(path.starts_with("LICENSE") || path == ".gitignore" || path == ".gitattributes") || path.contains("/") { t.others += 1 }
     let lang = language_of(path)
     if lang.is_empty() || is_vendored(path) { return }
     let had = t.by.get_cloned(lang) ?? 0
     t.by.insert(lang, had + size)
+}
+
+pub fn Tally.tree(t: Tally) -> Tree {
+    Tree { files: t.files, bytes: t.bytes, language: t.top(), readme_only: t.readmes > 0 && t.others == 0 }
 }
 
 /// The language with the most bytes. Ties go to the alphabetically first, so runs agree.

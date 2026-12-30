@@ -1,0 +1,55 @@
+namespace ripgit
+
+/// A correction made with `ripgit mark`. It follows the project's root commit, so it survives
+/// moving the folder; the path covers repositories whose root isn't known.
+@derive(std.Json)
+pub struct Mark {
+    pub path: str
+    pub root: str
+    pub status: str
+}
+
+@derive(std.Json)
+pub struct Marks {
+    pub schema: u64 = 1
+    pub marks: Vec<Mark> = []
+}
+
+pub struct BadMarks { pub path: str }
+
+pub fn is_mark(word: str) -> bool { match word { "abandoned" | "active" | "finished" | "ignore" | "clear" => true, _ => false } }
+
+/// `$RIP_CONFIG_DIR`, else `$XDG_CONFIG_HOME/rip`, else `~/.config/rip`.
+pub fn config_dir(home: str) -> str needs { std.sys.Env } {
+    let own = std.sys.Env.var("RIP_CONFIG_DIR") ?? ""
+    if !own.is_empty() { return own }
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if std.path.is_abs(xdg) { std.path.join(xdg, "rip") } else { std.path.join(home, ".config/rip") }
+}
+
+pub fn load_marks(dir: str) -> Marks needs { std.sys.Fs } fails { BadMarks } {
+    let path = std.path.join(dir, "marks.json")
+    try {
+        std.json.decode<Marks>(std.sys.Fs.read_text(path)?)?
+    } catch {
+        std.sys.IoError { kind: .NotFound | .NotDir, .. } => Marks {},
+        _ => fail BadMarks { path },
+    }
+}
+
+pub fn save_marks(dir: str, m: Marks) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write(std.path.join(dir, "marks.json"), std.bytes.of_str(std.text.concat(std.json.encode(m), "\n")))?
+}
+
+/// The status set for a project, or "".
+pub fn Marks.find(m: Marks, root: str, paths: Vec<str>) -> str {
+    for k in m.marks { if paths.contains(k.path) { return k.status.clone() } }
+    if !root.is_empty() { for k in m.marks { if k.root == root { return k.status.clone() } } }
+    ""
+}
+
+pub fn Marks.set(mut m: Marks, path: str, root: str, status: str) {
+    m.marks.retain { k => k.path != path && (root.is_empty() || k.root != root) }
+    if status != "clear" { m.marks.push(Mark { path: path.clone(), root: root.clone(), status: status.clone() }) }
+}

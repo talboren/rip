@@ -1,0 +1,93 @@
+namespace ripgit
+
+priv fn body(status: str, born: i64, died: i64, commits: u64) -> Body {
+    Body {
+        path: "/x", name: "x", root: "", status: status.clone(), born: .Some(born), died, sign: died, commits,
+        by_hour: Vec.filled(24, 0), by_weekday: Vec.filled(7, 0), first_words: "init", last_words: "Fix.",
+    }
+}
+
+const JAN: i64 = 1767268800 // 2026-01-01 12:00 UTC
+const YEAR: Option<i64> = .Some(2026)
+const END: i64 = 1798718400
+
+test "median rounds the middle two down" {
+    assert median([]) == .None
+    assert median([5]) == .Some(5)
+    assert median([4, 1, 9]) == .Some(4)
+    assert median([1, 4]) == .Some(2)
+}
+
+test "the summary adds up" {
+    let all: Vec<Body> = [body("abandoned", JAN, JAN, 1), body("abandoned", JAN + DAY, JAN + 40 * DAY, 9), body("active", JAN + 2 * DAY, END, 3), body("finished", JAN, JAN + 9 * DAY, 2)]
+    let s = summarise(all, false)
+    assert s.started == s.abandoned + s.dormant + s.active + s.young + s.finished
+    assert s.one_commit == 1
+    assert s.dead_within_day == 1
+    assert s.commits_total == 15
+    assert s.commits_in_abandoned == 10
+    assert s.deaths_by_month[0] == 1
+    assert s.deaths_by_month[1] == 1
+    assert s.longest == .Some("p2")
+    assert s.shortest == .Some("p2")
+    assert s.biggest == .Some("p2")
+    assert s.peak_hour == .None
+    let .Some(f) = s.common_last else { assert false; return }
+    assert f.text == "fix"
+    assert f.count == 2
+    assert f.generic
+}
+
+test "anonymous summaries never quote a specific message" {
+    let all: Vec<Body> = [body("abandoned", JAN, JAN, 1), body("abandoned", JAN, JAN, 1)]
+    for b in mut all { b.last_words = "acme login" }
+    assert summarise(all, false).common_last.is_some()
+    assert summarise(all, true).common_last.is_none()
+}
+
+priv fn verdict(all: Vec<Body>) -> Epitaph { epitaph(all, summarise(all, false), tell(all, [], YEAR, END), YEAR) }
+
+test "small graveyards have their own epitaphs" {
+    assert verdict([]).id == "empty-plot"
+    assert verdict([]).line == "No new projects in 2026. Either you rested, or Git was not told."
+    assert verdict([body("abandoned", JAN, JAN, 1)]).line == "One project, one commit. It said what it came to say."
+    assert verdict([body("active", JAN, END, 12)]).line == "One project, 12 commits, still breathing. This is a graveyard. Please behave."
+    assert verdict([body("abandoned", JAN, JAN, 1), body("active", JAN, END, 2)]).line == "2 projects, 1 gone quiet. A tasteful amount."
+}
+
+test "epitaphs follow their order and thresholds" {
+    let all: Vec<Body> = []
+    for i in 0..5 { all.push(body("active", JAN + (30 + i.to_i64()) * DAY, END, 4)) }
+    assert verdict(all).id == "groundskeeper"
+    for b in mut all { b.status = "abandoned" }
+    all[0].last_words = "stop"
+    // Four of five end on a fix; the rule needs five.
+    assert verdict(all).id == "long-goodbye"
+    all[0].last_words = "fix it all"
+    assert verdict(all).id == "famous-last-fixer"
+    for b in mut all { b.commits = 1; b.died = b.born ?? 0 }
+    assert verdict(all).id == "initial-commit-specialist"
+    for b in mut all { b.status = "finished" }
+    assert verdict(all).id == "suspected-finisher"
+}
+
+test "the epitaph's own insight is hidden" {
+    let all: Vec<Body> = []
+    for i in 0..5 { all.push(body("abandoned", JAN + (30 + i.to_i64() * 9) * DAY, JAN + (30 + i.to_i64() * 9) * DAY, 1)) }
+    let s = summarise(all, false)
+    let t = tell(all, [], YEAR, END)
+    let ids: Vec<str> = []
+    for i in insights(s, t, "initial-commit-specialist", YEAR) { ids.push(i.id.clone()) }
+    assert !ids.contains("one_commit")
+    assert ids.contains("last_words")
+    assert ids.contains("second_week")
+}
+
+test "older deaths are told, never counted" {
+    let old = body("abandoned", JAN - 400 * DAY, JAN + 31 * DAY, 5)
+    let t = tell([], [old], YEAR, END)
+    assert t.older_deaths == 1
+    let told = insights(summarise([], false), t, "empty-plot", YEAR)
+    assert told.len() == 1
+    assert told[0].text == "1 older project also went quiet in 2026. It is not in the numbers above."
+}

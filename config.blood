@@ -4,6 +4,7 @@ namespace ripgit
 pub struct GitConfig {
     pub emails: Vec<str> = []
     pub names: Vec<str> = []
+    pub logins: Vec<str> = []
     pub includes: Vec<str> = []
     pub has_remote: bool = false
     pub remote: str = ""
@@ -13,11 +14,12 @@ pub struct GitConfig {
 }
 
 @derive(Copy)
-priv enum Part { User, Include, Remote, Extensions, Other }
+priv enum Part { User, Github, Include, Remote, Extensions, Other }
 
 priv fn part_of(name: str) -> Part {
     match std.text.ascii_lower_str(name) {
         "user" => .User,
+        "github" => .Github,
         "include" | "includeif" => .Include,
         "remote" => .Remote,
         "extensions" => .Extensions,
@@ -30,6 +32,7 @@ pub fn parse_config(data: [u8]) -> GitConfig {
     let out = GitConfig {}
     let at: u64 = 0
     let part = Part.Other
+    let origin = false
     let raw: Vec<u8> = []
     loop {
         let item = try { git.config.next_item(data, mut at)? } catch { std.Malformed { .. } => .None }
@@ -38,6 +41,7 @@ pub fn parse_config(data: [u8]) -> GitConfig {
             .Section(s) => {
                 part = part_of(std.text.from_utf8_lossy(data[s.from..s.to]))
                 if part is .Remote { out.has_remote = true }
+                origin = part is .Remote && std.text.from_utf8_lossy(data[s.to..at]).contains("\"origin\"")
             }
             .BareKey { .. } => {}
             .Key { from, to } => {
@@ -51,8 +55,9 @@ pub fn parse_config(data: [u8]) -> GitConfig {
                         if key == "email" { out.emails.push(value) }
                         else if key == "name" { out.names.push(value) }
                     }
+                    .Github => { if key == "user" { out.logins.push(value) } }
                     .Include => { if key == "path" { out.includes.push(value) } }
-                    .Remote => { if key == "url" && out.remote.is_empty() { out.remote = value } }
+                    .Remote => { if key == "url" && origin && out.remote.is_empty() { out.remote = value } }
                     .Extensions => match key {
                         "refstorage" => { out.reftable = std.text.ascii_lower_str(value) == "reftable" }
                         "objectformat" => { out.sha256 = std.text.ascii_lower_str(value) == "sha256" }
@@ -76,19 +81,14 @@ priv fn read_config(path: str) -> Option<GitConfig> needs { std.sys.Fs } {
 pub struct Identity {
     pub emails: Vec<str> = []
     pub names: Vec<str> = []
-    /// `--author` patterns, matched anywhere in "Name <email>".
-    pub patterns: Vec<str> = []
+    /// GitHub logins, for the noreply addresses GitHub writes on web commits.
+    pub logins: Vec<str> = []
+    pub explicit: bool = false
     pub everyone: bool = false
 }
 
 pub fn Identity.is_empty(id: Identity) -> bool {
-    id.emails.is_empty() && id.names.is_empty() && id.patterns.is_empty() && !id.everyone
-}
-
-pub fn Identity.count(id: Identity) -> u64 {
-    if !id.patterns.is_empty() { id.patterns.len() }
-    else if !id.emails.is_empty() { id.emails.len() }
-    else { id.names.len() }
+    id.emails.is_empty() && id.names.is_empty() && id.logins.is_empty() && !id.everyone
 }
 
 priv fn add_unique(mut to: Vec<str>, raw: str) {
@@ -96,21 +96,48 @@ priv fn add_unique(mut to: Vec<str>, raw: str) {
     if !v.is_empty() && !to.contains(v) { to.push(v) }
 }
 
-pub fn Identity.add(mut id: Identity, c: GitConfig) {
-    for e in c.emails { add_unique(mut id.emails, e) }
-    for n in c.names { add_unique(mut id.names, n) }
+/// The login in `login@` or `123+login@users.noreply.github.com`, or "".
+priv fn noreply_login(email: str) -> str {
+    let tail = "@users.noreply.github.com"
+    if !email.ends_with(tail) { return "" }
+    let who = email[0..email.len() - tail.len()].clone()
+    let plus = who.find("+") ?? who.len()
+    if plus < who.len() { who[plus + 1..].clone() } else { who }
 }
 
-/// Emails decide. Names are used only when no email is configured at all, because names collide.
+priv fn add_email(mut id: Identity, raw: str) {
+    add_unique(mut id.emails, raw)
+    add_unique(mut id.logins, noreply_login(std.text.lower(raw.trim())))
+}
+
+/// Names shared by many machines or people can't identify anyone.
+priv fn telling_name(name: str) -> bool {
+    let n = std.text.lower(name.trim())
+    match n { "admin" | "developer" | "ubuntu" | "unknown" | "your name" | "test user" => false, _ => width(n) >= 5 }
+}
+
+pub fn Identity.add(mut id: Identity, c: GitConfig) {
+    for e in c.emails { add_email(mut id, e) }
+    for n in c.names { if telling_name(n) { add_unique(mut id.names, n) } }
+    for l in c.logins { add_unique(mut id.logins, l) }
+}
+
+/// One `--author` value: an email when it has an `@`, a full name otherwise.
+pub fn Identity.add_author(mut id: Identity, value: str) {
+    id.explicit = true
+    let v = value.trim()
+    let open = v.find("<") ?? v.len()
+    if open < v.len() && v.ends_with(">") { add_email(mut id, v[open + 1..v.len() - 1].clone()) }
+    else if v.contains("@") { add_email(mut id, v) }
+    else { add_unique(mut id.names, v) }
+}
+
+/// `name` and `email` are already lowercase and trimmed.
 pub fn Identity.owns(id: Identity, name: str, email: str) -> bool {
-    if id.everyone { return true }
-    if !id.patterns.is_empty() {
-        let who = std.text.lower("$name <$email>")
-        for p in id.patterns { if who.contains(p) { return true } }
-        return false
-    }
-    if !id.emails.is_empty() { return id.emails.contains(std.text.lower(email.trim())) }
-    id.names.contains(std.text.lower(name.trim()))
+    if id.everyone || id.emails.contains(email) || id.names.contains(name) { return true }
+    if id.logins.is_empty() { return false }
+    let login = noreply_login(email)
+    !login.is_empty() && id.logins.contains(login)
 }
 
 priv fn load_into(path: str, home: str, depth: u64, mut id: Identity) needs { std.sys.Fs } {
@@ -138,21 +165,27 @@ pub fn global_identity(home: str) -> Identity needs { std.sys.Fs, std.sys.Env } 
     }
     load_into("/etc/gitconfig", home, 6, mut id)
     for key in ["GIT_AUTHOR_EMAIL", "EMAIL"] {
-        if std.sys.Env.var(key) is .Some(v) { add_unique(mut id.emails, v) }
+        if std.sys.Env.var(key) is .Some(v) { add_email(mut id, v) }
     }
     id
 }
 
-/// Same repository on the server, however its address is written.
+/// One spelling for a server address: `git@host:a/b.git` and `https://host/a/b` are the same.
+/// Two local paths are compared as written.
 pub fn normal_remote(url: str) -> str {
-    let s = std.text.ascii_lower_str(url.trim())
+    let s = url.trim()
     for scheme in ["https://", "http://", "ssh://", "git://"] {
-        if s.starts_with(scheme) { s = s[scheme.len()..].clone(); break }
+        if std.text.ascii_lower_str(s).starts_with(scheme) { s = s[scheme.len()..].clone(); break }
     }
+    // A relative path means a different place for every clone.
+    if s.starts_with(".") { return "" }
     let slash = s.find("/") ?? s.len()
     let at = s.find("@") ?? s.len()
     if at < slash { s = s[at + 1..].clone() }
-    s = s.replace(":", "/")
+    // Only the scp form has its first colon before any slash that isn't a port.
+    let colon = s.find(":") ?? s.len()
+    let host_end = std.num.min(s.find("/") ?? s.len(), colon)
+    s = std.text.concat(std.text.ascii_lower_str(s[0..host_end].clone()), s[host_end..].clone().replace(":", "/"))
     while s.ends_with("/") { s = s[0..s.len() - 1].clone() }
     if s.ends_with(".git") { s = s[0..s.len() - 4].clone() }
     s

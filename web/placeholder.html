@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>rip</title>
+<style>body{font:16px/1.5 monospace;background:#14121f;color:#d8d4e8;margin:3rem auto;max-width:60rem;padding:0 1rem}li{margin:.3rem 0}</style>
+<h1 id="title"></h1><p id="line"></p><ul id="projects"></ul>
+<script type="application/json" id="rip-data">__RIP_DATA__</script>
+<script>
+const raw = document.getElementById("rip-data").textContent
+if (!raw.startsWith("__RIP")) {
+  const d = JSON.parse(raw)
+  document.getElementById("title").textContent = d.epitaph.title
+  document.getElementById("line").textContent = d.epitaph.line
+  for (const p of d.projects) {
+    const li = document.createElement("li")
+    li.textContent = `${p.name}: ${p.status}, ${p.commits} commits`
+    document.getElementById("projects").append(li)
+  }
+}
+</script>
+</html>
