@@ -6,6 +6,8 @@ pub struct Extras {
     /// Folders and reasons, for repositories that could not be read.
     pub broken: Vec<str> = []
     pub folders_unreadable: u64 = 0
+    /// Folders whose names no string can hold, so nothing below them was searched.
+    pub unnamed: u64 = 0
     /// Projects of the user born outside the period.
     pub elsewhen: u64 = 0
     /// Some of those are younger than the period.
@@ -78,6 +80,7 @@ pub fn reason_words(reason: str) -> str {
         "duplicate_clone" => "another clone of the same project",
         "submodule" => "submodule",
         "excluded" => "excluded by you",
+        "unsupported_name" => "folder name is not valid UTF-8",
         "empty" => "no commits at all",
         "unreadable" => "no permission to read",
         "corrupt" => "damaged",
@@ -108,7 +111,8 @@ pub fn render(r: Report, x: Extras, columns: u64, color: bool) -> str {
     let counts: Vec<str> = [
         "${p.ink("1", thousands(s.started))} started", "${p.ink("1;31", thousands(s.abandoned))} abandoned", "${p.ink("1;32", thousands(life))} breathing",
     ]
-    if w >= 46 { words.push(std.text.join(counts, "  ")) } else { for c in counts { words.push(c.clone()) } }
+    let plain = "${thousands(s.started)} started  ${thousands(s.abandoned)} abandoned  ${thousands(life)} breathing"
+    if width(plain) <= text_w { words.push(std.text.join(counts, "  ")) } else { for c in counts { words.push(c.clone()) } }
     let carved: Vec<str> = if s.started == 0 { ["  ▔▔▔▔▔▔▔▔▔▔▔▔▔  "] } else { stone(thousands(s.abandoned), r.period.label) }
     if side {
         let top = if carved.len() > words.len() { (carved.len() - words.len()) / 2 } else { 0 }
@@ -171,6 +175,7 @@ pub fn render(r: Report, x: Extras, columns: u64, color: bool) -> str {
     for l in wrap("Found ${thousands(r.scan.repos_found)} ${if r.scan.repos_found == 1 { "repository" } else { "repositories" }} in $secs s. Left out: ${thousands(left)}.", w - 2) { p.line("  ${p.ink("90", l)}") }
     for k in r.scan.skipped { p.line("  ${p.ink("90", fit("${pad_left(thousands(k.count), 6)} ${reason_words(k.reason)}", w - 2))}") }
     if x.folders_unreadable > 0 { p.line("  ${p.ink("90", fit("${count_of(x.folders_unreadable, "folder")} could not be opened.", w - 2))}") }
+    if x.unnamed > 0 { for l in wrap("${count_of(x.unnamed, "folder")} skipped with a name that is not valid UTF-8. Rename to include.", w - 2) { p.line("  ${p.ink("33", l)}") } }
     for i in 0..std.num.min(x.broken.len(), 5) { p.line("  ${p.ink("33", "!")} ${fit(x.broken[i], w - 4)}") }
     if x.broken.len() > 5 { p.line("    and ${x.broken.len() - 5} more") }
     p.line("")

@@ -63,3 +63,12 @@ test "commit messages are generic only on an exact match" {
 test "words split on anything that isn't a letter or digit" {
     assert words("Final-final_v2: DONE") == ["final", "final", "v2", "done"]
 }
+
+test "a word ends at punctuation and emoji of any kind" {
+    assert words("done…") == ["done"]
+    assert words("done🎉 fix—it «naïve» 日本") == ["done", "fix", "it", "naïve", "日本"]
+}
+
+test "every bidirectional control is removed" {
+    assert clean("a\u{61c}b\u{202e}c\u{2067}d\u{ad}", 20) == "abcd"
+}

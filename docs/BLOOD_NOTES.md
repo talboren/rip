@@ -34,6 +34,9 @@ Nothing has been filed upstream.
 | `git` can't read reftable refs, version 1 pack indexes or a multi-pack-index (its README says so) | Finds out which one it is after the failed read, counts the repository and names the reason |
 | No way to include a file at compile time | `scripts/embed.blood` writes the page into `page.blood` as a raw string; `scripts/embed.sh --check` finds a stale copy |
 | `git.open` searches parent folders, so a broken `.git` inside another repository opens the outer one | Compares the opened root with the folder that was asked for |
+| `git.object.parse_commit` refuses a whole commit when its date overflows or is missing, takes only the first line of a subject, and ignores the `encoding` header; `git log` handles all three | Own parser in `commit.blood`, on top of `Store.read` |
+| `git.diff.diff_trees` returns every changed file at once, with no limit to pass in | Own walk in `lines.blood` that pays for each folder before opening it |
+| `std.sys.Fs.list` leaves out names that aren't UTF-8 (documented, easy to miss), and `git.open` takes only a `str` | `Fs.list_lossless` finds them; rip counts and names them, but can't read them |
 | Native builds use the build machine's CPU features | `BLOOD_CPU=generic` for the binaries we hand out |
 | No macOS SDK on Linux | Cross-links with lld and a stub `libSystem`. See `BUILDING.md` |
 

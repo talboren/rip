@@ -23,7 +23,7 @@ pub fn group(hs: Vec<History>) -> Vec<u64> {
     of
 }
 
-priv fn holds(sorted: Vec<u64>, id: u64) -> bool { (try { let _ = sorted.binary_search(id)?; true } catch { NotFound { .. } => false }) }
+pub fn holds(sorted: Vec<u64>, id: u64) -> bool { (try { let _ = sorted.binary_search(id)?; true } catch { NotFound { .. } => false }) }
 
 priv fn join(mut of: Vec<u64>, a: u64, b: u64) {
     let from = std.num.max(of[a], of[b])
@@ -60,13 +60,19 @@ pub fn describe(hs: Vec<History>, members: Vec<u64>, rules: Rules) -> Result<Bod
     for m in members { if m != lead { order.push(m) } }
     let whole: Option<u64> = .None
     let rows: Vec<Row> = []
-    let copies: Set<u64> = Set.new()
+    let copies: Map<u64, u64> = Map.new()
     let sign: i64 = 0
     for m in order {
         if whole.is_none() && !hs[m].shallow { whole = .Some(m) }
         for rec in hs[m].commits {
             sign = std.num.max(sign, rec.sign)
-            if copies.insert(rec.key) { rows.push(Row { repo: m, rec }) }
+            // Of several copies in one repository the earliest stands for them all.
+            if copies.get_cloned(rec.key) is .Some(at) {
+                if rows[at].repo == m && rec.rank < rows[at].rec.rank { rows[at] = Row { repo: m, rec } }
+            } else {
+                copies.insert(rec.key, rows.len())
+                rows.push(Row { repo: m, rec })
+            }
         }
     }
     let mine: u64 = 0
@@ -83,7 +89,9 @@ pub fn describe(hs: Vec<History>, members: Vec<u64>, rules: Rules) -> Result<Bod
     let dated: Vec<Row> = []
     for r in rows { if r.rec.mine && r.rec.t != 0 { dated.push(r) } }
     if dated.is_empty() { return .Err("bad_dates") }
-    dated.sort_by { a, b => order_of(a.rec, b.rec) }
+    let ties: Vec<(u64, u64)> = []
+    for m in members { for t in hs[m].ties { ties.push(t) } }
+    dated = in_order(dated, ties)
     let first = dated[0]
     let last = dated[dated.len() - 1]
     let b = Body {
@@ -125,10 +133,43 @@ pub fn describe(hs: Vec<History>, members: Vec<u64>, rules: Rules) -> Result<Bod
     .Ok(b)
 }
 
-priv fn order_of(a: Rec, b: Rec) -> Ordering {
-    if a.t != b.t { return a.t.cmp(b.t) }
-    if a.rank != b.rank { return a.rank.cmp(b.rank) }
-    a.id.cmp(b.id)
+/// By date; within one second a parent comes before its child, then the smaller id first.
+priv fn in_order(rows: Vec<Row>, ties: Vec<(u64, u64)>) -> Vec<Row> {
+    let all = rows.clone()
+    all.sort_by { a, b => if a.rec.t != b.rec.t { a.rec.t.cmp(b.rec.t) } else { a.rec.id.cmp(b.rec.id) } }
+    if ties.is_empty() { return all }
+    let at: Map<u64, u64> = Map.new()
+    for i in 0..all.len() { at.insert(all[i].rec.id, i) }
+    let waits: Vec<u64> = Vec.filled(all.len(), 0)
+    let children: Map<u64, Vec<u64>> = Map.new()
+    let seen: Set<(u64, u64)> = Set.new()
+    for l in ties {
+        if !seen.insert(l) { continue }
+        if at.get_cloned(l.0) is .Some(c) && at.get_cloned(l.1) is .Some(p) {
+            waits[c] += 1
+            let kids = children.get_cloned(p) ?? []
+            kids.push(c)
+            children.insert(p, kids)
+        }
+    }
+    let out: Vec<Row> = []
+    let from: u64 = 0
+    while from < all.len() {
+        let to = from + 1
+        while to < all.len() && all[to].rec.t == all[from].rec.t { to += 1 }
+        // Positions follow ids within a second, so the smallest free position is the smallest id.
+        let free: std.BTreeSet<u64> = std.BTreeSet.new()
+        for i in from..to { if waits[i] == 0 { let _ = free.insert(i) } }
+        while free.pop_first() is .Some(i) {
+            out.push(all[i])
+            for c in children.get_cloned(i) ?? [] {
+                waits[c] -= 1
+                if waits[c] == 0 { let _ = free.insert(c) }
+            }
+        }
+        from = to
+    }
+    out
 }
 
 /// Section 2 of the methodology, first match wins. `born` is `None` for a shallow clone.

@@ -1,11 +1,12 @@
 namespace ripgit
 
-/// A correction made with `ripgit mark`. It follows the project's root commit, so it survives
-/// moving the folder; the path covers repositories whose root isn't known.
+/// A correction made with `ripgit mark`. It belongs to the folder it was made in. If that folder
+/// has moved, it follows the newest commit it had then: projects from one template share a root,
+/// but not that.
 @derive(std.Json)
 pub struct Mark {
     pub path: str
-    pub root: str
+    pub tip: str = ""
     pub status: str
 }
 
@@ -42,14 +43,34 @@ pub fn save_marks(dir: str, m: Marks) needs { std.sys.Fs } fails { std.sys.IoErr
     std.sys.Fs.write_atomic(std.path.join(dir, "marks.json"), std.bytes.of_str(std.text.concat(std.json.encode(m), "\n")).view_of())?
 }
 
-/// The status set for a project, or "".
-pub fn Marks.find(m: Marks, root: str, paths: Vec<str>) -> str {
-    for k in m.marks { if paths.contains(k.path) { return k.status.clone() } }
-    if !root.is_empty() { for k in m.marks { if k.root == root { return k.status.clone() } } }
-    ""
+/// Whether `h` contains the commit that was newest when `k` was made.
+pub fn Mark.within(k: Mark, h: History) -> bool {
+    let tip: Option<git.Oid> = try git.Oid.from_hex(k.tip)
+    if tip is .Some(oid) { holds(h.ids, prefix(oid)) } else { false }
 }
 
-pub fn Marks.set(mut m: Marks, path: str, root: str, status: str) {
-    m.marks.retain { k => k.path != path && (root.is_empty() || k.root != root) }
-    if status != "clear" { m.marks.push(Mark { path: path.clone(), root: root.clone(), status: status.clone() }) }
+/// The status set for each group of clones, or "". `gone` says that a marked folder no
+/// longer exists; its mark then moves to the one project that has its commit, if only one does.
+pub fn Marks.assign(m: Marks, hs: Vec<History>, groups: Vec<Vec<u64>>, gone: Vec<bool>) -> Vec<str> {
+    let out: Vec<str> = Vec.filled(groups.len(), "")
+    let settled: Vec<bool> = Vec.filled(groups.len(), false)
+    for i in 0..m.marks.len() {
+        for g in 0..groups.len() {
+            for r in groups[g] { if hs[r].path == m.marks[i].path { out[g] = m.marks[i].status.clone(); settled[g] = true } }
+        }
+    }
+    for i in 0..m.marks.len() {
+        if !gone[i] { continue }
+        let heirs: Vec<u64> = []
+        for g in 0..groups.len() {
+            for r in groups[g] { if m.marks[i].within(hs[r]) { heirs.push(g); break } }
+        }
+        if heirs.len() == 1 && !settled[heirs[0]] { out[heirs[0]] = m.marks[i].status.clone() }
+    }
+    out
+}
+
+pub fn Marks.set(mut m: Marks, path: str, tip: str, status: str) {
+    m.marks.retain { k => k.path != path }
+    if status != "clear" { m.marks.push(Mark { path: path.clone(), tip: tip.clone(), status: status.clone() }) }
 }

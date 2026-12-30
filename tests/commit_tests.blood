@@ -1,0 +1,36 @@
+namespace ripgit
+
+priv fn read(author: str, message: str) -> Written {
+    let raw = "tree 1111111111111111111111111111111111111111\nauthor $author\ncommitter C <c@x> 1700000100 +0000\ngpgsig -----BEGIN\n line\n\n$message"
+    parse_written(.Sha1, raw) catch { _ => { assert false; Written { tree: git.Oid.zero(.Sha1) } } }
+}
+
+test "a subject is the whole first paragraph" {
+    assert read("A <a@x> 1700000000 +0130", "\n\nFix the parser\nfor empty input  \n\nbody").subject == "Fix the parser for empty input"
+    assert read("A <a@x> 1700000000 +0130", "").subject == ""
+    assert read("A <a@x> 1700000000 +0130", "one\r\n\r\nbody").subject == "one"
+}
+
+test "unreadable dates leave the rest of the commit intact" {
+    let good = read("A B <a@x> 1700000000 -0130", "m")
+    assert good.name == "A B"
+    assert good.email == "a@x"
+    assert good.authored == 1700000000
+    assert good.tz == -90
+    assert good.committed == 1700000100
+    for line in ["A <a@x> 99999999999999999999 +0000", "A <a@x>", "A <a@x> soon", "A <a@x> -5 +0000"] {
+        let w = read(line, "m")
+        assert w.authored == 0
+        assert w.email == "a@x"
+        assert w.subject == "m"
+    }
+    assert read("nobody", "m").name == "nobody"
+}
+
+test "Latin-1 commits are read as such" {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str("tree 1111111111111111111111111111111111111111\nauthor J <j@x> 1700000000 +0000\ncommitter J <j@x> 1700000000 +0000\nencoding ISO-8859-1\n\ncaf")
+    raw.push_byte(0xE9)
+    let w = parse_written(.Sha1, raw.view_of())?
+    assert w.subject == "café"
+}

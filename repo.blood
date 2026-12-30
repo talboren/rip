@@ -108,7 +108,7 @@ priv fn read_history(c: Candidate, id: Identity, now: i64) -> Outcome needs { st
     let .Some(start) = tip else { return .Skipped("empty") }
 
     let h = History {
-        path: c.path.clone(), name: display_name(c), bare: c.repo.bare, tip: prefix(start),
+        path: c.path.clone(), name: display_name(c), bare: c.repo.bare, tip: prefix(start), tip_id: start.to_hex(),
         remote: normal_remote(c.config.remote), has_remote: c.config.has_remote,
     }
     let seen: std.Set<git.Oid> = std.Set.new()
@@ -116,6 +116,8 @@ priv fn read_history(c: Candidate, id: Identity, now: i64) -> Outcome needs { st
     let up: std.Map<git.Oid, git.Oid> = std.Map.new()
     let mails: std.Set<u64> = std.Set.new()
     let finished: u64 = 0
+    let when: std.Map<u64, i64> = std.Map.new()
+    let links: Vec<(u64, u64)> = []
     while stack.try_pop() is .Some(step) {
         let oid = match step {
             .Enter(o) => o,
@@ -127,34 +129,38 @@ priv fn read_history(c: Candidate, id: Identity, now: i64) -> Outcome needs { st
             }
         }
         if !seen.insert(oid) { continue }
-        let commit = store.read_commit(oid)?
+        let commit = read_written(mut store, oid)?
         h.ids.push(prefix(oid))
-        let name = std.text.lower(commit.author.name.trim())
-        let email = std.text.lower(commit.author.email.trim())
+        let name = std.text.lower(commit.name)
+        let email = std.text.lower(commit.email)
         if is_bot(name, email) {
             stack.push(.Leave(std.u64.MAX))
         } else {
             let mine = id.owns(name, email)
             let mail = std.hash.xxh64(if email.is_empty() { name } else { email }, 0)
             if mine { let _ = mails.insert(mail) }
-            let (t, sign) = date_commit(commit.author.timestamp, commit.committer.timestamp, now)
-            let subject: u64 = if mine { h.oids.push(oid); h.subjects.push(clean(commit.summary, 200)); h.subjects.len() - 1 } else { 0 }
+            let (t, sign) = date_commit(commit.authored, commit.committed, now)
+            let subject: u64 = if mine { h.oids.push(oid); h.subjects.push(clean(commit.subject, 200)); h.subjects.len() - 1 } else { 0 }
             stack.push(.Leave(h.commits.len()))
+            if mine && t != 0 { when.insert(prefix(oid), t); for p in commit.parents { links.push((prefix(oid), prefix(p))) } }
             h.commits.push(Rec {
-                id: prefix(oid), key: std.hash.xxh64("${commit.author.timestamp} $email\n${commit.summary}", 1),
-                t, sign, tz: sane_tz(commit.author.tz_offset_min), who: if mine { 0 } else { mail }, rank: 0, subject: subject.to_u32(), mine,
+                id: prefix(oid), key: std.hash.xxh64("${commit.stamp} $email\n${commit.subject}", 1),
+                t, sign, tz: sane_tz(commit.tz), who: if mine { 0 } else { mail }, rank: 0, subject: subject.to_u32(), mine,
             })
         }
         if store.is_shallow(oid) { h.shallow = true; continue }
         for p in commit.parents { if !seen.contains(p) { stack.push(.Enter(p)) } }
         if commit.parents.get_cloned(0) is .Some(p) { up.insert(oid, p) }
     }
+    for l in links {
+        if when.get_cloned(l.1) is .Some(older) && when.get_cloned(l.0) is .Some(newer) && newer == older { h.ties.push(l) }
+    }
     let root = start
     while up.get_cloned(root) is .Some(p) { root = p }
     if !h.shallow { h.root = root.to_hex() }
     h.root_key = prefix(root)
-    let rc = store.read_commit(root)?
-    h.root_author = clean("${rc.author.name} <${rc.author.email}>", 120)
+    let rc = read_written(mut store, root)?
+    h.root_author = clean("${rc.name} <${rc.email}>", 120)
     h.ids.sort_unstable()
     h.emails = mails.items()
     h.tags = git.refs.list_tags(c.repo)?.len()
@@ -162,7 +168,7 @@ priv fn read_history(c: Candidate, id: Identity, now: i64) -> Outcome needs { st
     .Read(h)
 }
 
-priv fn prefix(oid: git.Oid) -> u64 {
+pub fn prefix(oid: git.Oid) -> u64 {
     let v: u64 = 0
     for i in 0..8 { v = (v << 8) | oid.byte(i).to_u64() }
     v
@@ -179,8 +185,9 @@ priv fn display_name(c: Candidate) -> str {
     if shown.is_empty() { "(unprintable name)" } else { shown }
 }
 
-/// The most entries of one tree worth listing.
+/// The most entries of one tree worth listing. Opening a folder counts as several.
 priv const MAX_TREE: u64 = 200_000
+priv const FOLDER_COST: u64 = 20
 
 /// Lists the `HEAD` tree. Sizes come from the index where it holds the same blob, which saves
 /// opening every object.
@@ -189,24 +196,29 @@ priv fn read_tree(c: Candidate, mut store: git.object.Store, head: git.Oid) -> O
     let ix = read ?? git.index.Index.empty()
     let t = Tally {}
     let budget = MAX_TREE
+    let sizes: std.Map<git.Oid, u64> = std.Map.new()
     // Damaged trees cost the file counts, not the project.
-    let whole: Option<()> = try { walk_tree(mut store, store.read_commit(head)?.tree, "", 64, ix, mut budget, mut t)? }
+    let whole: Option<()> = try { walk_tree(mut store, read_written(mut store, head)?.tree, "", 64, ix, mut sizes, mut budget, mut t)? }
     if whole.is_some() && budget > 0 { .Some(t.tree()) } else { .None }
 }
 
-priv fn walk_tree(mut store: git.object.Store, tree: git.Oid, base: str, depth: u64, ix: git.index.Index, mut budget: u64, mut t: Tally) needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
-    if depth == 0 { return }
+priv fn walk_tree(mut store: git.object.Store, tree: git.Oid, base: str, depth: u64, ix: git.index.Index, mut sizes: std.Map<git.Oid, u64>, mut budget: u64, mut t: Tally) needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if depth == 0 || budget <= FOLDER_COST { budget = 0; return }
+    budget -= FOLDER_COST
     for e in store.read_tree(tree)?.entries {
         if budget == 0 { return }
         budget -= 1
         let path = if base.is_empty() { e.name.clone() } else { "$base/${e.name}" }
-        if e.is_dir() { walk_tree(mut store, e.oid, path, depth - 1, ix, mut budget, mut t)?; continue }
+        if e.is_dir() { walk_tree(mut store, e.oid, path, depth - 1, ix, mut sizes, mut budget, mut t)?; continue }
         if e.is_gitlink() { continue }
         let size: u64 = 0
         if ix.find(path) is .Some(i) {
             if ix.entry_oid(i) is .Some(o) && o == e.oid { if ix.entry(i) is .Some(x) { size = x.size.to_u64() } }
         }
-        if size == 0 { size = store.read_header(e.oid)?.size }
+        if size == 0 {
+            // One blob can appear under many names; open it once.
+            if sizes.get_cloned(e.oid) is .Some(known) { size = known } else { size = store.read_header(e.oid)?.size; sizes.insert(e.oid, size) }
+        }
         t.add(path, size)
     }
 }

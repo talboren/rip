@@ -170,6 +170,16 @@ priv fn use_color() -> bool needs { std.sys.Env, std.sys.Stdio } {
 
 pub bundle World = { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.tasks.Tasks }
 
+/// The repository exactly at `path`, if there still is one.
+priv fn history_at(path: str, id: Identity, now: i64) -> Option<History> needs { std.sys.Fs } {
+    for bare in [false, true] {
+        if open_found(Found { path: path.clone(), bare }) is .Ready(c) {
+            if read_repo(c, id, now) is .Read(h) { return .Some(h.clone()) }
+        }
+    }
+    .None
+}
+
 priv fn mark(o: Options, home: str, now: i64) needs { World } fails { Trouble } {
     let path = real_dir(o.mark[0])?
     let status = o.mark[1]
@@ -181,8 +191,21 @@ priv fn mark(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
         .Ready(c) => c,
         .Bad(reason) => fail Trouble { message: "${clean(top, 300)}: ${reason_words(reason)}" },
     }
-    let root = match read_repo(c, Identity { everyone: true }, now) { .Read(h) => h.root.clone(), .Skipped(_) => "" }
-    marks.set(top, root, status)
+    let everyone = Identity { everyone: true }
+    let tip = ""
+    if read_repo(c, everyone, now) is .Read(h) {
+        tip = h.tip_id.clone()
+        // One project has one mark: drop those of its other clones, and of where it used to be.
+        let same: Vec<str> = []
+        for k in marks.marks {
+            if k.path == top { continue }
+            let other = history_at(k.path, everyone, now)
+            let ours = if other is .Some(there) { let of = group([h.clone(), there.clone()]); of[0] == of[1] } else { k.within(h) }
+            if ours { same.push(k.path.clone()) }
+        }
+        marks.marks.retain { k => !same.contains(k.path) }
+    }
+    marks.set(top, tip, status)
     save_marks(dir, marks) catch { std.sys.IoError { kind, path } => fail Trouble { message: "cannot write ${clean(path, 300)}: ${kind.message()}" } }
     let name = clean(tilde(top, home), 300)
     say(if status == "clear" { "Cleared the mark on $name.\n" } else { "Marked $name as $status. Run ripgit again to see it.\n" })
@@ -231,12 +254,18 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
     let all: Vec<Body> = []
     let rest: Vec<Body> = []
     let analysed: u64 = 0
-    for members in groups.values_view() {
+    let clones: Vec<Vec<u64>> = []
+    for members in groups.values_view() { clones.push(members.clone()) }
+    let gone: Vec<bool> = []
+    for k in marks.marks { gone.push(!(std.sys.Fs.exists(k.path) ?? true)) }
+    let corrections = marks.assign(hs, clones, gone)
+    for g in 0..clones.len() {
+        let members = clones[g].clone()
         skips.add("duplicate_clone", members.len() - 1)
         match move describe(hs, members, o.rules) {
             .Err(reason) => skips.add(reason, 1),
             .Ok(b) => {
-                let set = marks.find(b.root, b.paths)
+                let set = corrections[g].clone()
                 if set == "ignore" { skips.add("excluded", 1); continue }
                 b.manual = !set.is_empty()
                 b.status = if b.manual { set } else { classify(b.born, b.died, b.sign, now, o.rules) }
@@ -251,6 +280,7 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
     let lines = std.tasks.par_map_dynamic(all.view_of(), 1, { b => count_lines(cs, hs, b.picks) })
     for i in 0..all.len() { all[i].lines = lines[i] }
     skips.add("excluded", search.excluded)
+    for path in search.unnamed_repos { skips.lose(tilde(path, home), "unsupported_name") }
 
     let emails: Set<u64> = Set.new()
     for h in hs { for e in h.emails { let _ = emails.insert(e) } }
@@ -271,6 +301,8 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
     }
     let json = std.json.encode(report)
     if o.json {
+        let missed = search.unreadable + search.unnamed.len()
+        if missed > 0 { std.sys.Stdio.eprintln("ripgit: ${count_of(missed, "folder")} could not be searched") }
         if target.is_empty() { say(json); say("\n") } else { save(target, json)? }
         return
     }
@@ -281,7 +313,7 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
     save(target, fill_page(PAGE, json))?
     let extras = Extras {
         report_path: clean(tilde(target, home), 400), broken: if o.anonymous { [] } else { skips.broken.clone() },
-        folders_unreadable: search.unreadable, elsewhen: rest.len(),
+        folders_unreadable: search.unreadable, unnamed: search.unnamed.len(), elsewhen: rest.len(),
         newer: has_newer(rest, year ?? 0),
     }
     say(render(report, extras, columns(), use_color()))
