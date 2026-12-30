@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s), el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
 const plural = (n, a, b) => Number(n).toLocaleString('en') + ' ' + (n === 1 ? a : b || a + 's');
 function span(s) { // METHODOLOGY.md section 4: durations round down
-  if (s == null) return null; if (s <= 0) return 'a single commit'; const u = (d, w) => plural(Math.floor(s / d), w); return s < 60 ? 'under a minute' : s < 5400 ? u(60, 'minute') : s < 172800 ? u(3600, 'hour') : s < 60 * DAY ? u(DAY, 'day') : s < 730 * DAY ? u(30.44 * DAY, 'month') : (Math.floor(s / 31557600 * 10) / 10).toFixed(1) + ' years'; }
+  if (s == null) return null; if (s <= 0) return 'a single commit'; const u = (d, w) => plural(Math.floor(s / d), w); return s < 60 ? 'under a minute' : s < 5400 ? u(60, 'minute') : s < 172800 ? u(3600, 'hour') : s < 60 * DAY ? u(DAY, 'day') : s < 730 * DAY ? u(30.44 * DAY, 'month') : (Math.floor(s * 10 / (365 * DAY)) / 10).toFixed(1) + ' years'; }
 const MONTHS = 'January February March April May June July August September October November December'.split(' ');
 const when = (t, tz) => { if (t == null) return null; const d = new Date((t + (tz || 0) * 60) * 1000); return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
 
