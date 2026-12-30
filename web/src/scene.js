@@ -51,7 +51,9 @@ function paintTree(seed, size, bloom, stone) { // a living project
   p.foot = { x: bx, y: p.h - 2, w: 12, h: h + 6, ox: bx - h * .32, oy: 6, sw: h * .64, sh: h + 6 }; return p;
 }
 const BLOOMS = [ramp('#123440 #1f5552 #3a7c60 #7fb36f'), ramp('#3c2350 #7a4377 #b56a97 #f0b2bd'), ramp('#16304a #2a5570 #4d8a8c #9dcaa4'), ramp('#40263f #84503f #c1834b #f1c873')];
-function paintYoung(seed) { const p = new Px(20, 24), r = rng(seed); p.rect(4, 20, 13, 3, SOIL[2]); p.rect(5, 19, 10, 1, SOIL[4]); p.rect(12, 7, 1, 13, WOOD[4]); limb(p, 9, 19, -Math.PI / 2, 9, 1, [LEAF[4], LEAF[5]], rng(3)); for (const [x, y] of [[6, 11], [11, 9], [7, 7], [10, 5], [5, 14]]) { p.rect(x, y, 3, 2, LEAF[5]); p.set(x + 1, y, MOSS[4]); } p.set(9 + r() * 2, 4, C.rose); p.foot = { x: 10, y: 22, w: 13, h: 19, ox: 3, oy: 3, sw: 14, sh: 20 }; return p; }
+function paintYoung(seed) { const p = new Px(24, 30), r = rng(seed); p.rect(3, 26, 18, 3, SOIL[2]); p.rect(4, 25, 16, 1, SOIL[4]); p.rect(6, 24, 11, 1, SOIL[3]); p.rect(16, 8, 1, 17, WOOD[4]); p.rect(17, 8, 1, 17, WOOD[2]); p.rect(12, 14, 4, 1, C.bone);
+  p.rect(11, 9, 1, 16, LEAF[4]); p.rect(10, 17, 1, 8, LEAF[3]); const leaf = (x, y, d) => { p.rect(x, y, 4, 2, LEAF[4]); p.rect(x + (d > 0 ? 1 : 0), y - 1, 4, 2, LEAF[5]); p.set(x + (d > 0 ? 4 : 0), y - 1, MOSS[4]); p.rect(x + 1, y - 1, 2, 1, MOSS[4]); };
+  leaf(12, 19, 1); leaf(6, 16, -1); leaf(12, 12, 1); leaf(6, 9, -1); leaf(10, 6, 1); if (r() < .6) { p.rect(10, 3, 3, 3, [C.rose, C.yolk, C.lilac][seed % 3]); p.set(11, 4, C.bone); } p.foot = { x: 11, y: 28, w: 18, h: 25, ox: 3, oy: 2, sw: 18, sh: 27 }; return p; }
 function paintFinished(seed) { const R = STONES.marble, p = new Px(23, 46); p.rect(2, 41, 19, 4, R[2]); p.rect(2, 41, 19, 1, R[5]); p.rect(4, 38, 15, 3, R[3]); p.rect(4, 38, 15, 1, R[6]); for (let y = 17; y < 38; y++) for (let x = 6; x < 17; x++) p.set(x, y, R[clamp(1 + (x - 6) * .42 + ((x & 1) ? 0 : 1) + (bayer(x, y) > .6 ? 1 : 0) | 0, 1, 5)]); p.rect(4, 14, 15, 3, R[4]); p.rect(4, 14, 15, 1, R[6]); p.rect(6, 11, 11, 3, WOOD[2]); p.rect(5, 10, 13, 1, WOOD[5]); p.foot = { x: 11, y: 44, w: 19, h: 36, ox: 2, oy: 2, sw: 19, sh: 42 }; p.flame = [11, 9]; return p; }
 
 // bitmap text: rasterise the embedded pixel fonts at their native size, then threshold
@@ -63,7 +65,7 @@ function pixText(str, font, col) { const key = font + '|' + str + '|' + col; let
 
 function paintLandmark(ins, S) { // statistics as things you walk past
   const R = STONES.marble, id = ins.id || '';
-  if (/midnight|hour|night/.test(id)) { const B = STONES.slate, p = new Px(38, 88); // clock tower
+  if (id === 'after_midnight' || id === 'peak_hour') { const B = STONES.slate, p = new Px(38, 88); // clock tower
     for (let y = 26; y < 84; y++) for (let x = 7; x < 31; x++) { const e = x > 28 ? 5 : x < 9 ? 1 : 2 + (x - 7) / 14; const brick = ((y % 5) === 0 || ((x + ((y / 5 | 0) % 2) * 4) % 8) === 0) ? -1 : 0; p.set(x, y, B[clamp(Math.floor(e + brick + (bayer(x, y) > .7 ? 1 : 0)), 0, 6)]); }
     for (let i = 0; i < 20; i++) { const w = 1 + i * .72; for (let x = -w; x <= w; x++) p.set(19 + x, 5 + i, x > w - 1.5 ? B[5] : (i % 4 === 3 ? B[0] : B[1])); } p.rect(19, 0, 1, 6, GOLD[2]); p.rect(4, 25, 30, 2, B[4]); p.rect(4, 25, 30, 1, B[6]); p.rect(4, 82, 30, 5, B[2]); p.rect(4, 82, 30, 1, B[5]);
     for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) { const d = Math.hypot(x, y); if (d < 9.4) p.set(19 + x, 39 + y, d > 8 ? B[0] : d > 7 ? GOLD[2] : GOLD[4]); }
@@ -97,38 +99,44 @@ class Scene {
   layout(P, S) {
     const { W, H, hz, o } = this, dead = P.filter(p => p.status === 'abandoned').sort((a, b) => (a.died ?? 0) - (b.died ?? 0)), live = o.noLiving ? [] : P.filter(p => LIVING.has(p.status));
     const N = dead.length, foot = this.pathH = (o.pathH ?? 27) + this.pathDrop, land = H - foot - hz;
-    let R = o.rows ?? clamp(Math.round(land / 33), 3, 7); const want = N <= 2 ? 2 : N <= 8 ? 3 : R; if (!o.rows) R = Math.min(R, Math.max(want, 2));
+    const R = o.rows ?? clamp(Math.round(land / 33), 3, 7); 
     const kMax = o.k ?? (N <= 2 ? 1.65 : N <= 8 ? 1.35 : 1.12), kMin = kMax * (o.kr ?? .6);
     this.rows = Array.from({ length: R }, (_, i) => { const t = R === 1 ? 1 : i / (R - 1), e = t ** 1.12; return { i, t, y: Math.round(hz + 15 + e * (land - 17)), k: kMin + (kMax - kMin) * t, p: o.flat ? 1 : .62 + .38 * t, items: [], need: 0 }; });
     const rows = this.rows, gap = o.gap ?? 9;
     const make = (kind, ref, px) => ({ kind, ref, px, w: px.foot.w });
     const put = (it, r) => { it.row = r; r.items.push(it); r.need += it.w + gap; };
     const est = Math.max(0, N * 30 / R - W); const cap = r => W + est * r.p;
-    const marks = o.noMarks ? [] : (this.data.insights || []).slice(0, 8), every = N / (marks.length + .4) || 1; let mi = 0;
-    const markRow = rows[Math.max(0, R - 3)] || rows[0];
+    const marks = o.noMarks ? [] : (this.data.insights || []).slice(0, Math.min(11, Math.floor((N + 4) / 9)));
+    if (!o.noMarks && N > 9 && S.peak_hour != null && (S.commits_total ?? 0) >= 10 && !marks.some(m => m.id === 'after_midnight')) { const h = S.peak_hour, t = (h % 12 || 12) + (h < 12 ? ' am' : ' pm'); marks.push({ id: 'peak_hour', headline: t, text: `The clock stopped at ${t}, the hour you committed most.` }); }
+    const tower = marks.findIndex(m => m.id === 'peak_hour' || m.id === 'after_midnight'), clock = tower < 0 ? null : marks.splice(tower, 1)[0], clockAt = Math.floor(Math.min(N * .5, .43 * W * R / 30));
+    const every = N / (marks.length + .4) || 1; let mi = 0;
+    const board = i => rows[R < 4 ? 1 : 1 + (i * 2 + 1) % (R - 2)] || rows[0];
     dead.forEach((d, i) => {
-      if (mi < marks.length && i >= (mi + .45) * every) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 50 ? rows[Math.min(1, R - 1)] : markRow); mi++; }
+      if (mi < marks.length && i >= (mi + .45) * every) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 50 ? rows[Math.min(1, R - 1)] : board(mi)); mi++; }
+      if (clock && i === clockAt) put(make('mark', clock, paintLandmark(clock, S)), rows[Math.min(1, R - 1)]);
       const t = traits(d); if (d.id === S.longest && ['round', 'gothic', 'pillar', 'scroll', 'celtic', 'obelisk'].includes(t.shape)) t.shape = 'angel';
-      let r = rows[0], bestV = 1e9; const pool = N <= 2 ? rows.slice(-1) : rows; for (const q of pool) { const v = (q.need + 20) / cap(q) + hash2(i, q.i, 77) * .05; if (v < bestV) { bestV = v; r = q; } }
+      let r = rows[0], bestV = 1e9; const pool = N <= 2 ? [rows[Math.max(0, R - 2)]] : N <= 8 ? rows.filter((_, q) => q % 2 === (R - 1) % 2) : rows; for (const q of pool) { const v = (q.need + 20) / cap(q) + hash2(i, q.i, 77) * .05; if (v < bestV) { bestV = v; r = q; } }
       const it = make('stone', d, drawStone(t, r.k)); it.t = t; put(it, r);
     });
-    for (; mi < marks.length; mi++) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 50 ? rows[0] : markRow); }
-    if (!N && !o.card) put(make('mark', { id: 'vacancy', headline: 'Vacancy', text: 'Nothing here has gone quiet. The plots are dug and waiting.' }, paintLandmark({ headline: 'Vacancy' }, S)), rows[rows.length - 1]);
+    for (; mi < marks.length; mi++) { const px = paintLandmark(marks[mi], S); put(make('mark', marks[mi], px), px.h > 50 ? rows[0] : board(mi)); }
+    if (!N && !o.card) put(make('mark', { id: 'vacancy', headline: 'Vacancy', text: 'Nothing here has gone quiet. The plots are dug and waiting.' }, paintLandmark({ headline: 'Vacancy' }, S)), rows[Math.max(0, R - 2)]);
+    if (N <= 2) this.pits = [[.3, R - 1], [.62, R - 1], [.16, R - 3]].filter(([, i], q) => i >= 0 && (!live.length || !q));
     const needA = rows.map(r => r.need); rows.forEach(r => { r.nA = r.items.length; r.need = 0; });
     const order = { finished: 0, dormant: 1, active: 2, young: 3 }; live.sort((a, b) => order[a.status] - order[b.status] || (a.born ?? 0) - (b.born ?? 0));
     live.forEach((d, i) => { const h = hash(d.id + 'tree'), size = clamp(Math.log10(Math.max(1, d.commits || 1)) / 2.5, 0, 1); let px;
       if (d.status === 'finished') px = paintFinished(h); else if (d.status === 'young') px = paintYoung(h);
       else { const back = (d.resurrections || 0) > 0 ? drawStone({ ...traits(d), shape: 'slant', offerings: [], tilt: 1, crack: 1, moss: .6 }, .9) : null; px = paintTree(h, size, d.status === 'active' ? BLOOMS[hash(d.language || '') % BLOOMS.length] : null, back); px.foot.w = d.status === 'active' ? 30 + size * 12 : 24 + size * 8; }
-      let r = rows[0], b = 1e9; for (const q of rows) { const v = q.need / cap(q) + (px.h > 40 && q.i > R - 2 ? .1 : 0) + hash2(i, q.i, 5) * .03; if (v < b) { b = v; r = q; } } put(make(d.status, d, px), r); });
-    const m = o.margin ?? 12, hasB = live.length > 0, needB = rows.map(r => r.need);
-    let cg = 0, L = 0; if (hasB) { rows.forEach((r, i) => cg = Math.max(cg, (needA[i] + m - W / 2) / r.p)); cg = Math.max(0, cg + (N > 8 ? 12 : 0)); rows.forEach((r, i) => L = Math.max(L, (needB[i] + 34 + m - W / 2 + cg * r.p) / r.p)); L = Math.max(L, cg); } else rows.forEach((r, i) => L = Math.max(L, (needA[i] + 2 * m - W) / r.p));
+      let r = rows[0], b = 1e9; for (const q of live.length < 12 && R > 3 ? rows.filter((_, q) => q % 2 === (R - 1) % 2) : rows) { const v = q.need / cap(q) + (px.h > 40 && q.i > R - 2 ? .1 : 0) + hash2(i, q.i, 5) * .03; if (v < b) { b = v; r = q; } } put(make(d.status, d, px), r); });
+    const m = o.margin ?? 12, mr = o.right ?? m, hasB = live.length > 0, needB = rows.map(r => r.need);
+    let cg = 0, L = 0; if (hasB) { rows.forEach((r, i) => cg = Math.max(cg, (needA[i] + m + 24 - W / 2) / r.p)); cg = Math.max(0, cg + (N > 8 ? 12 : 0)); rows.forEach((r, i) => L = Math.max(L, (needB[i] + 58 + m - W / 2 + cg * r.p) / r.p)); L = Math.max(L, cg); } else rows.forEach((r, i) => L = Math.max(L, (needA[i] + m + mr - W) / r.p));
     if (o.fit) { L = 0; cg = 0; } this.L = Math.ceil(Math.max(0, L)); this.gate = hasB && !o.fit ? cg : null; this.gateFrac = .5;
-    rows.forEach((r, i) => { r.w = Math.ceil(W + this.L * r.p); const g = W / 2 + cg * r.p; const spans = hasB ? [[m, g - 8, r.items.slice(0, r.nA), needA[i]], [g + 26, r.w - m, r.items.slice(r.nA), needB[i]]] : [[m, r.w - m, r.items, needA[i]]];
+    rows.forEach((r, i) => { r.w = Math.ceil(W + this.L * r.p); const g = W / 2 + cg * r.p + this.gateLean(i); const spans = o.fit && !N ? [[m, r.w - mr, r.items, needB[i]]] : hasB ? [[m, g - 8, r.items.slice(0, r.nA), needA[i]], [g + 26, r.w - mr, r.items.slice(r.nA), needB[i]]] : [[m, r.w - mr, r.items, needA[i]]];
       for (const [a, b, list, need] of spans) { const free = (b - a) - (need - list.length * gap), each = free / (list.length || 1); let x = a; list.forEach((it, j) => { const jit = (hash2(j, i, 31) - .5) * Math.max(0, Math.min(each * .7, 26)); it.x = Math.round(x + each / 2 + it.w / 2 + jit); x += it.w + each; it.y = r.y + Math.round((hash2(j, i, 9) - .3) * 5); }); } });
-    if (N === 1 && !hasB) { const it = dead.length && rows[rows.length - 1].items[0]; if (it) it.x = Math.round(W * .5); }
+    if (N === 1 && !hasB && !o.card) { const it = rows.flatMap(r => r.items).find(q => q.kind === 'stone'); if (it) it.x = Math.round(W * .5); }
     this.items = rows.flatMap(r => r.items); this.stones = this.items.filter(i => i.kind === 'stone').sort((a, b) => (a.ref.died ?? 0) - (b.ref.died ?? 0));
     this.nav = [...this.items].sort((a, b) => this.camFor(a) - this.camFor(b) || a.row.i - b.row.i);
   }
+  gateLean(i) { return Math.round(((this.rows.length - 1) / 2 - i) * 12); } // the wall runs back at an angle
   camFor(it) { return (it.x - this.W / 2) / it.row.p; }
   camClamp(c) { return clamp(c, 0, this.L); }
   groundY(r, x) { return Math.round(r.y + 2.2 * Math.sin(x * .021 + r.i * 2.1) + 1.5 * Math.sin(x * .057 + r.i)); }
@@ -147,9 +155,10 @@ class Scene {
       for (let x = 0; x < r.w; x++) { const q = noise(x * .09, 2, ri); if (rr() < .25 + q * .5) { const n = 1 + (q * 4 * rr() | 0); for (let j = 1; j <= n; j++) p.set(x + (j > 2 ? 1 : 0), gy[x] - top - j, G[j === n ? 5 : 4]); } }
       // things in the grass
       for (let i = 0; i < r.w / 7; i++) { const x = rr() * r.w | 0, y = gy[x] + 4 + rr() * Math.max(4, Math.min(34, (next ? next.y - r.y : 20))) | 0, z = rr(); if (last && !o.card && y > pathTop - 3) continue; if (z < .62) { p.set(x, y - top, G[5]); p.set(x, y - top - 1, G[4]); p.set(x + 1, y - top, G[4]); p.set(x + 2, y - top - 1, G[5]); p.set(x + 2, y - top, G[3]); } else if (z < .76) { const c = [C.rose, C.lilac, C.bone, C.yolk][rr() * 4 | 0]; p.set(x, y - top - 2, mix(c, HAZE, haze * .6)); p.set(x, y - top - 1, G[4]); } else if (z < .82) { p.rect(x, y - top, 3, 1, mix(STONES.slate[3], HAZE, haze)); p.rect(x, y - top - 1, 2, 1, mix(STONES.slate[4], HAZE, haze)); } }
-      if (this.gate != null) this.paintGate(p, Math.round(this.W / 2 + this.gate * r.p + 9), top, r, haze);
+      if (this.gate != null) this.paintGate(p, Math.round(this.W / 2 + this.gate * r.p + 9 + this.gateLean(ri)), top, r, haze);
+      for (const [fx, i] of this.pits || []) if (i === ri && !o.card) this.paintPit(p, Math.round((this.gate != null ? .42 : 1) * fx * this.W), r.y - top, r.k, G);
       const lamps = []; if (!o.noLamps) { const step = o.lampStep ?? (this.tall ? 150 : 190); if (last && !o.card) for (let x = (this.tall ? 34 : 62); x < r.w; x += step) lamps.push([x, pathTop + 3]); else if (ri % 2 === (rows.length % 2 ? 1 : 0) || o.card) for (let x = 110 + ri * 53; x < r.w; x += step * 1.35) lamps.push([x, r.y + 3]); }
-      for (const [x, y] of lamps) { p.blit(ri < rows.length - 1 ? new Px(1, 1) : new Px(1, 1), 0, 0); }
+      for (const l of lamps) for (const it of r.items) if (it.kind !== 'stone' && it.kind !== 'dormant' && Math.abs(l[0] - it.x) < it.w / 2 + 6) l[0] = it.x + it.w / 2 + 9;
       const list = [...r.items].sort((a, b) => a.y - b.y);
       for (const it of list) { const f = it.px.foot, X = it.x - Math.round(f.x), Y = it.y - top - f.y; it.X = X; it.Y = Y + top; const hz = haze * (it.kind === 'stone' ? .62 : .5);
         const sp = new Px(it.px.w, it.px.h); sp.d.set(it.px.d); if (hz > .02) sp.tint(HAZE, hz); it.spr = sp;
@@ -160,18 +169,18 @@ class Scene {
         for (let x = it.x - f.w / 2 - 3; x < it.x + f.w / 2 + 2; x++) if (hash2(x | 0, ri, 71) < .55) { const n = 1 + (hash2(x | 0, ri, 72) * 4 | 0); for (let j = 0; j < n; j++) p.set(x, it.y - top + 1 - j, G[j === n - 1 ? 5 : j ? 4 : 3]); }
         if (it.kind === 'stone') { let side = 1; for (const q of it.t.offerings) { const s = SPR[q]; if (!s || r.k < .55) continue; const w = s[0].length, x = Math.round(it.x + (side > 0 ? f.w / 2 - w + 3 : -f.w / 2 - 2)); const y = it.y - top + 3 - s.length; const g = new Px(w, s.length).sprite(s, PAL, 0, 0); if (hz > .02) g.tint(HAZE, hz * .7); p.blit(g, x, y); if (q === 'candle') { this.flames.push({ r, x: x + 1, y: y + top - 1, s: it.t.seed % 9 }); lamps.push([x + 1, y + top + 2, 15]); } side = -side; }
           if (it.t.risen) this.ghosts.push({ r, x: it.x + 9, y: it.y - f.h - 9, s: it.t.seed % 7 });
-          if (hash2(it.t.seed & 4095, 1, 6) < .035 && !['obelisk', 'angel'].includes(it.t.shape)) p.sprite(SPR.crow, PAL, it.x - 3, it.y - top - f.h - 4); }
+          if (hash2(it.t.seed & 4095, 1, 6) < .05 && f.h > 24 && !['obelisk', 'angel', 'woodcross'].includes(it.t.shape)) p.sprite(SPR.crow, PAL, it.x - 3, it.y - top - f.h - 4); }
         if (it.px.flame) { this.flames.push({ r, x: X + it.px.flame[0], y: it.Y + it.px.flame[1], s: 3, big: 1 }); lamps.push([X + it.px.flame[0], it.Y + it.px.flame[1], 40]); }
         if (it.kind === 'mark' && it.px.h > 80) lamps.push([X + 19, it.Y + 39, 34]);
         if (it.kind === 'mark' && it.px.w === 66) lamps.push([X + 33, it.Y + 40, 26]);
       }
-      if (!list.length && last && !o.card) { /* open field */ }
       for (const [x, y, small] of lamps) if (!small) { const s = new Px(lantern.w, lantern.h); s.d.set(lantern.d); if (haze) s.tint(HAZE, haze * .4); p.blit(s, x - 3, y - top - 32); this.lamps.push({ r, x: x + 5, y: y - 21, s: x % 11 }); }
       // lamplight is baked into the ground and stones it touches
       for (const [x, y, small] of lamps) { const rad = small || 50, cx = small ? x : x + 5, cy = (small ? y : y - 12) - top; for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) { const X = cx + i | 0, Y = cy + j | 0; if (!p.a(X, Y)) continue; const d = Math.hypot(i, j * 1.35) / rad; if (d >= 1) continue; const l = Math.floor(((1 - d) ** 1.4) * 5 + bayer(X, Y)) / 5; if (l <= 0) continue; const q = (Y * p.w + X) * 4, D = p.d, lum = (D[q] + D[q + 1] + D[q + 2]) / 765; D[q] += l * (26 + 150 * lum); D[q + 1] += l * (12 + 78 * lum); D[q + 2] -= l * 22 * lum; } }
       r.c = p.canvas(); r.h = h;
     });
   }
+  paintPit(p, X, y, k, G) { const w = Math.round(17 * Math.min(k, 1.3)), h = 9; for (let j = 0; j < h; j++) for (let i = -w; i <= w; i++) { const q = i + (j - h / 2) * -.8; if (Math.abs(i) > w - (j < 1 || j > h - 2 ? 2 : 0)) continue; p.set(X + q, y + j, j < 2 ? SOIL[1] : j === h - 1 ? SOIL[4] : C.ink); } for (let i = -11; i < 12; i++) { const t = 8 * Math.sqrt(1 - (i / 12) ** 2) + noise(i * .4, 1, X) * 2; for (let j = 0; j < t; j++) p.set(X + w + 14 + i, y + 6 - j, SOIL[j > t - 2 ? 4 : hash2(i, j, X) > .6 ? 2 : 3]); } const sx = X + w + 17; for (let j = 0; j < 17; j++) p.rect(sx, y - 19 + j, 1, 1, WOOD[j < 1 ? 5 : 4]); p.rect(sx - 2, y - 20, 5, 1, WOOD[5]); p.rect(sx - 2, y - 3, 5, 4, STONES.slate[4]); p.rect(sx - 2, y - 3, 5, 1, STONES.slate[6]); }
   paintGate(p, X, top, r, haze) { // the wall between the graves and the garden
     const h = Math.round(25 * r.k), q = new Px(46, h + 4), S = STONES.slate, W2 = 46; for (let x = 0; x < W2; x += 4) { if (x > 15 && x < 30) continue; q.rect(x, 5, 1, h - 3, S[1]); q.set(x + 1, 6, S[3]); q.set(x, 4, S[4]); } for (const y of [8, h - 5]) { q.rect(0, y, 16, 1, S[1]); q.rect(30, y, 16, 1, S[1]); }
     for (const x of [13, 28]) { for (let y = 3; y < h + 3; y++) for (let i = 0; i < 6; i++) q.set(x + i, y, S[clamp([1, 2, 3, 3, 4, 5][i] - (y % 5 === 0 ? 1 : 0), 0, 6)]); q.rect(x - 1, 2, 8, 2, S[4]); q.rect(x - 1, 2, 8, 1, S[6]); q.rect(x + 1, 0, 4, 2, S[5]); }

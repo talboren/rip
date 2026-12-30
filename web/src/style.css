@@ -12,6 +12,7 @@ h1,h2,h3,p,dl,dd,ul,fieldset{margin:0;padding:0;border:0;font-weight:400}
 #sky{position:fixed;left:clamp(18px,4vw,60px);top:clamp(16px,4vh,40px);width:min(58vw,760px);pointer-events:none;transition:opacity .3s;text-shadow:0 2px 0 #0a0920}
 .mark{font:var(--big);color:var(--dim)}.mark b{font:43px/43px Jacquard24,serif;color:var(--lamp);margin-right:6px}
 h1{font:86px/80px Jacquard24,serif;margin:10px 0 14px;color:#fffbe8;text-shadow:0 4px 0 #0a0920;overflow-wrap:anywhere}
+h1,.say,#period{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}h1{-webkit-line-clamp:3;padding-bottom:14px;margin-bottom:0!important}#period{display:inline-block;max-width:60%;max-height:30px;vertical-align:bottom;overflow-wrap:anywhere}
 .say{font:var(--big);max-width:560px;text-wrap:balance}#facts{color:var(--dim);margin-top:6px}
 #where{position:fixed;left:clamp(18px,4vw,60px);top:clamp(16px,4vh,40px);opacity:0;transition:opacity .3s;pointer-events:none;text-shadow:0 2px 0 #0a0920}
 #where b{display:block;font:86px/80px Jacquard24,serif;font-weight:400;color:#fffbe8}#where span{font:var(--big);color:var(--dim)}
@@ -32,10 +33,11 @@ input:focus-visible{outline:3px solid var(--bone);outline-offset:3px}
 #card{position:fixed;left:0;top:0;width:348px;pointer-events:none}
 #card>canvas{position:absolute;left:0;top:0;image-rendering:pixelated}
 #card .in{position:relative;padding:34px 34px 26px 52px;text-align:center;text-shadow:0 2px 0 #0a0a1c}
-#card .lies{font:43px/36px Jacquard24,serif;font-size:21.5px;line-height:26px;font:27px/28px Jersey15;color:var(--lamp)}
+#card .lies{font:var(--small);color:var(--lamp)}#card.mark .lies{display:none}#card.mark h3{font:43px/44px Jacquard24,serif;color:var(--lamp)}#card.mark .last{margin-top:0;font:var(--big);-webkit-line-clamp:9}#card.mark .told{color:var(--bone)}#card.mark dl{display:none}
 #card h3{font:var(--big);font-size:27px;color:#fffbe8;overflow-wrap:anywhere;margin:2px 0 12px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-#card dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left}#card dt{color:var(--dim)}#card dd{text-align:right;overflow-wrap:anywhere}
-#card .last{margin-top:14px;padding-top:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}#card .last span{color:var(--dim);display:block}#card .last q{font:var(--big)}
+#card dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left}#card dt{color:#e4dff5}#card dd{text-align:right;overflow-wrap:anywhere}
+#card .last{margin-top:14px;padding-top:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}#card .last span{color:#e4dff5;display:block}#card .last q{font:var(--big)}
+#card h3,#card dd,#card q{unicode-bidi:isolate}
 #card.pin{pointer-events:auto}#card .x{display:none}#card.pin .x{display:block}
 .x{position:absolute;right:6px;top:6px;width:44px;height:44px;min-height:0;padding:0;background:none;box-shadow:none;clip-path:none;z-index:2}.x:hover{background:none}.x:focus-visible{box-shadow:inset 0 0 0 3px var(--bone)}
 .x i{position:absolute;left:13px;top:13px;width:18px;height:18px;background:var(--bone);clip-path:polygon(0 0,17% 0,50% 33%,83% 0,100% 0,100% 17%,67% 50%,100% 83%,100% 100%,83% 100%,50% 67%,17% 100%,0 100%,0 83%,33% 50%,0 17%)}
@@ -45,8 +47,8 @@ dialog form{position:sticky;top:0;height:0;z-index:3}
 dialog .body{padding:32px 40px 36px}
 dialog h2{font:43px/46px Jacquard24,serif;color:#fffbe8;margin:0 50px 14px 0}
 dialog h3{font:var(--big);color:var(--lamp);margin:28px 0 8px}
-#how{width:min(720px,calc(100vw - 32px))}#how p{max-width:58ch;margin-bottom:10px}#how .lead{font:var(--big)}
-#how ul{list-style:none}#how li{display:grid;grid-template-columns:72px 1fr;gap:16px;align-items:center;min-height:68px;padding:6px 0}#how li canvas{image-rendering:pixelated;justify-self:center;align-self:end}#how li b{font-weight:400;color:#fffbe8;display:block}#how li span{color:var(--dim)}
+#how{width:min(720px,calc(100vw - 32px))}#how p{max-width:600px;margin-bottom:10px}#how .lead{font:var(--big)}
+#how ul{list-style:none}#how li{display:grid;grid-template-columns:72px 1fr;gap:16px;align-items:center;min-height:68px;padding:6px 0}#how li canvas{image-rendering:pixelated;justify-self:center;align-self:center}#how li b{font-weight:400;color:#fffbe8;display:block}#how li span{color:var(--dim)}
 #how .fine{color:var(--dim)}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 256px;gap:28px;align-items:start}
 .frame{display:flex;justify-content:center;background:var(--night);min-height:330px;align-items:center}#preview{max-width:100%;max-height:min(62vh,560px);display:block}
@@ -55,6 +57,7 @@ dialog h3{font:var(--big);color:var(--lamp);margin:28px 0 8px}
 .opts input{appearance:none;-webkit-appearance:none;flex:none;width:20px;height:20px;margin:0;background:var(--night);box-shadow:inset 0 0 0 3px #7e73ba;cursor:pointer}.opts input:checked{background:var(--lamp);box-shadow:inset 0 0 0 3px #7e73ba,inset 0 0 0 6px var(--night)}
 #privacy{color:var(--dim)}
 .fail{position:fixed;inset:auto 24px 50%;font:var(--big);text-align:center}
+@media(min-width:761px) and (max-width:1180px){.say{font:var(--small);max-width:380px}h1{line-height:74px;margin-bottom:10px}}
 @media(max-width:760px){
  #sky,#where{width:calc(100vw - 36px);top:14px}h1,#where b{font-size:43px;line-height:42px}h1{margin:4px 0 8px;text-shadow:0 2px 0 #0a0920}.mark{font:var(--small)}.say,#where span{font:var(--small);max-width:340px}#facts{max-width:200px}
  #bar{height:112px;flex-wrap:wrap;gap:0 12px;align-content:flex-start}.walk{flex:0 0 100%}#bar button{flex:1;padding-inline:8px}
