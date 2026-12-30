@@ -1,0 +1,68 @@
+namespace ripgit
+
+/// Work allowed per project, in bytes of file content plus a flat charge for every commit and
+/// file. It counts work, not time, so two runs always agree on which projects are too big.
+priv const LINE_BUDGET: u64 = 48_000_000
+priv const COMMIT_COST: u64 = 16_000
+priv const FILE_COST: u64 = 4_000
+
+/// One of the user's commits, and which history it came from.
+@derive(Copy)
+pub struct Pick {
+    pub repo: u64
+    pub oid: git.Oid
+}
+
+/// Lines added and removed by `picks`, each against its first parent and without following
+/// renames; merges and binary files count nothing. `None` when that is unknown or costs too much.
+pub fn count_lines(cs: Vec<Candidate>, hs: Vec<History>, picks: Vec<Pick>) -> Option<(u64, u64)> needs { std.sys.Fs } {
+    if picks.is_empty() || picks.len() * COMMIT_COST > LINE_BUDGET { return .None }
+    let left = LINE_BUDGET
+    let sum: (u64, u64) = (0, 0)
+    let repos: Vec<u64> = []
+    for p in picks { if !repos.contains(p.repo) { repos.push(p.repo) } }
+    for r in repos {
+        // A damaged object costs the line counts, not the project.
+        let done: Option<bool> = try count_in(cs[hs[r].source], r, picks, mut left, mut sum)
+        if !(done ?? false) { return .None }
+    }
+    .Some(sum)
+}
+
+priv fn count_in(c: Candidate, repo: u64, picks: Vec<Pick>, mut left: u64, mut sum: (u64, u64)) -> bool needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let store = git.object.Store.open(c.repo)?
+    for p in picks {
+        if p.repo != repo { continue }
+        if !spend(mut left, COMMIT_COST) { return false }
+        let commit = store.read_commit(p.oid)?
+        if commit.parents.len() > 1 { continue }
+        let before: Option<git.Oid> = if commit.parents.get_cloned(0) is .Some(up) { .Some(store.read_commit(up)?.tree) } else { .None }
+        for f in git.diff.diff_trees(mut store, before, .Some(commit.tree), git.diff.TreeDiffOptions.default())? {
+            let old = side(f.old_oid, f.old_mode)
+            let new = side(f.new_oid, f.new_mode)
+            let size = size_of(mut store, old)? + size_of(mut store, new)?
+            if !spend(mut left, size + FILE_COST) { return false }
+            let d = git.diff.diff_blobs(content(mut store, old)?.view_of(), content(mut store, new)?.view_of(), 0)
+            sum.0 += d.stats.added
+            sum.1 += d.stats.deleted
+        }
+    }
+    true
+}
+
+priv fn spend(mut left: u64, n: u64) -> bool {
+    if n > left { return false }
+    left -= n
+    true
+}
+
+/// A submodule entry names a commit of another repository; there is nothing here to read.
+priv fn side(oid: Option<git.Oid>, mode: u32) -> Option<git.Oid> { if mode == 0o160000 { .None } else { oid } }
+
+priv fn size_of(mut store: git.object.Store, oid: Option<git.Oid>) -> u64 needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if oid is .Some(o) { store.read_header(o)?.size } else { 0 }
+}
+
+priv fn content(mut store: git.object.Store, oid: Option<git.Oid>) -> Vec<u8> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if oid is .Some(o) { store.read_blob(o)? } else { [] }
+}

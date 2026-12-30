@@ -112,12 +112,15 @@ pub fn describe(hs: Vec<History>, members: Vec<u64>, rules: Rules) -> Result<Bod
     b.active_days = days.len()
     for r in rows {
         if r.rec.mine && std.text.lower(hs[r.repo].subjects[r.rec.subject]).contains("readme") { b.readme_commits += 1 }
+        if r.rec.mine && r.rec.subject.to_u64() < hs[r.repo].oids.len() { b.picks.push(Pick { repo: r.repo, oid: hs[r.repo].oids[r.rec.subject] }) }
     }
     if b.shallow {
         b.born = .None
         b.longest_gap = .None
         b.resurrections = 0
         b.first_words = ""
+        // The oldest visible commit would look as if it added every file.
+        b.picks = []
     }
     .Ok(b)
 }

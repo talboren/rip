@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 DAY = 86400
 EARLIEST = 631152000
@@ -45,6 +46,8 @@ def facts(repo, now, mine):
         rows.append((a or c, zone(ai.split()[-1]), mine(name, mail), mail, subject))
     own = [r for r in rows if r[2]]
     dated = sorted((r for r in own if r[0]), key=lambda r: r[0])
+    if not dated:
+        return None
     times = [r[0] for r in dated]
     gaps = [b - a for a, b in zip(times, times[1:])]
     local = lambda r: dt.datetime.fromtimestamp(r[0] + r[1] * 60, dt.timezone.utc).date()
@@ -66,6 +69,24 @@ def facts(repo, now, mine):
     }
 
 
+def lines(repo, now, mine):
+    """Added and removed lines of your commits, by git's own diff."""
+    raw = git(repo, "log", "--no-merges", "--no-renames", "--no-ext-diff", "--no-textconv", "--numstat", "--ignore-submodules=all",
+              "--format=%x00%at%x01%an%x01%ae%x01%s%x01", "HEAD", "--branches", "--remotes").decode("utf-8", "replace")
+    seen, added, removed = set(), 0, 0
+    for entry in raw.split("\0")[1:]:
+        at, name, mail, subject, stat = entry.split("\x01", 4)
+        mail = mail.strip().lower()
+        if (at, mail, subject) in seen or not mine(name.strip().lower(), mail):
+            continue
+        seen.add((at, mail, subject))
+        for l in stat.splitlines():
+            f = l.split("\t")
+            if len(f) == 3 and f[0] != "-":
+                added, removed = added + int(f[0]), removed + int(f[1])
+    return added, removed
+
+
 def main():
     binary, root, *options = sys.argv[1:]
     out = subprocess.run([binary, root, "--all-time", "--json", *options], capture_output=True, check=True).stdout
@@ -74,26 +95,49 @@ def main():
     everyone = "--all-authors" in options
     emails = set()
     if not everyone:
-        listed = subprocess.run(["git", "config", "--global", "--get-all", "user.email"], capture_output=True, text=True).stdout
+        # Named directly: `--global` follows GIT_CONFIG_GLOBAL, which wrappers around git like to set.
+        listed = subprocess.run(["git", "config", "--file", os.path.join(home, ".gitconfig"), "--get-all", "user.email"], capture_output=True, text=True).stdout
         emails = {e.strip().lower() for e in listed.split()}
     bad = compared = skipped = 0
-    for p in data["projects"]:
+    tally = {"exact": 0, "unknown": 0, "other": 0}
+
+    def compare(p):
+        """Returns (differences, line verdict, repository), or None when git can't be asked."""
         repo = p["path"].replace("~", home, 1) if p["path"].startswith("~") else p["path"]
         if p["shallow"] or not os.path.isdir(repo):
-            skipped += 1
-            continue
+            return None
         local = subprocess.run(["git", "-C", repo, "config", "--local", "user.email"], capture_output=True, text=True).stdout.strip().lower()
-        want = facts(repo, data["generated_at"], lambda name, mail: everyone or mail in emails or mail == local)
-        compared += 1
+        mine = lambda name, mail: everyone or mail in emails or mail == local
+        want = facts(repo, data["generated_at"], mine)
+        if want is None:
+            return None
         wrong = {k: (p[k], v) for k, v in want.items() if p[k] != v}
-        if wrong:
-            bad += 1
-            print(f"DIFF {repo}: " + ", ".join(f"{k}: ripgit {a}, git {b}" for k, (a, b) in wrong.items()))
+        counted = "unknown"
+        if p["lines_added"] is not None:
+            # Two correct diffs can disagree on how much changed, never on the difference.
+            added, removed = lines(repo, data["generated_at"], mine)
+            if p["lines_added"] - p["lines_removed"] != added - removed:
+                wrong["net lines"] = (p["lines_added"] - p["lines_removed"], added - removed)
+            counted = "exact" if (p["lines_added"], p["lines_removed"]) == (added, removed) else "other"
+        return wrong, counted, repo
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        for r in pool.map(compare, data["projects"]):
+            if r is None:
+                skipped += 1
+                continue
+            wrong, counted, repo = r
+            compared += 1
+            tally[counted] += 1
+            if wrong:
+                bad += 1
+                print(f"DIFF {ascii(repo)}: " + ", ".join(f"{k}: ripgit {a}, git {b}" for k, (a, b) in wrong.items()))
     total = data["scan"]["repos_analyzed"] + sum(s["count"] for s in data["scan"]["skipped"])
     if total != data["scan"]["repos_found"]:
         bad += 1
         print(f"DIFF scan: {total} accounted for, {data['scan']['repos_found']} found")
     print(f"{compared} projects compared with git, {bad} differ, {skipped} not comparable")
+    print(f"line counts: {tally['exact']} equal to git's, {tally['unknown']} not counted, {tally['other']} split differently")
     sys.exit(1 if bad or not compared else 0)
 
 

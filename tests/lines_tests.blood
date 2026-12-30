@@ -1,0 +1,9 @@
+namespace ripgit
+
+test "too many commits are left uncounted without opening a repository" {
+    let oid = git.Oid.from_hex("1111111111111111111111111111111111111111") catch { _ => { assert false; return } }
+    provide { std.sys.MemFs } {
+        assert count_lines([], [], Vec.filled(3_001, Pick { repo: 0, oid })).is_none()
+        assert count_lines([], [], []).is_none()
+    }
+}
