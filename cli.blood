@@ -1,0 +1,137 @@
+namespace ripgit
+
+pub struct Options {
+    pub dirs: Vec<str> = []
+    pub year: Option<i64> = .None
+    pub all_time: bool = false
+    pub anonymous: bool = false
+    pub json: bool = false
+    pub no_open: bool = false
+    pub excludes: Vec<str> = []
+    pub authors: Vec<str> = []
+    pub all_authors: bool = false
+    pub output: str = ""
+    pub rules: Rules = Rules {}
+    pub help: bool = false
+    pub version: bool = false
+    /// `ripgit mark PATH STATUS`: both words, or empty.
+    pub mark: Vec<str> = []
+}
+
+pub struct Usage { pub message: str }
+
+pub const HELP: str = """
+    ripgit: here lie the projects you were definitely going to finish.
+
+    Usage:
+      ripgit [DIR...] [options]        Scan folders (default: the current one)
+      ripgit mark PATH STATUS          Correct one project, then run ripgit again
+                                       STATUS: abandoned, active, finished, ignore or clear
+
+    Period:
+      --year N                Projects born in year N (default: this year)
+      --all-time              Every project, whatever its age
+
+    Whose projects:
+      --author WHO            An email or full name; repeat for more than one
+      --all-authors           Everyone's projects
+      --exclude NAME          Skip folders by name or path, * allowed; repeatable
+
+    Output:
+      --output FILE           Where to write the report (with --json: the data)
+      --json                  Print the data as JSON; no report, no browser
+      --anonymous             Remove project names, paths and commit messages
+      --no-open               Don't open the report in a browser
+
+    What counts as dead (in days):
+      --silence-days N        Silent this long: abandoned (90)
+      --quick-life-days N     Lived less than this and ... (7)
+      --quick-silence-days N  ... silent this long: abandoned (30)
+      --dormant-days N        Silent this long: dormant (30)
+      --young-days N          Born less than this ago: too young to judge (14)
+      --resurrection-gap-days N  A return after this long is a resurrection (90)
+
+      -h, --help              Show this help
+      -V, --version           Show the version
+
+    Everything runs on this machine. ripgit never uses the network and never
+    writes inside a repository. NO_COLOR turns colours off.
+
+    Exit codes: 0 done, 1 could not finish, 2 wrong usage.
+    """
+
+priv fn takes_value(flag: str) -> bool {
+    match flag {
+        "--year" | "--exclude" | "--author" | "--output" | "-o" | "--silence-days" | "--quick-life-days"
+        | "--quick-silence-days" | "--dormant-days" | "--young-days" | "--resurrection-gap-days" => true,
+        _ => false,
+    }
+}
+
+priv fn days(flag: str, value: str) -> u64 fails { Usage } {
+    let n = std.num.parse_u64(value) catch { _ => fail Usage { message: "$flag needs a whole number of days, not \"${clean(value, 40)}\"" } }
+    if n > 36_500 { fail Usage { message: "$flag allows at most 36500 days" } }
+    n
+}
+
+priv fn set(mut o: Options, flag: str, value: str) fails { Usage } {
+    if value.trim().is_empty() { fail Usage { message: "$flag needs a value" } }
+    match flag {
+        "--year" => {
+            let y = std.num.parse_i64(value) ?? 0
+            if y < 1990 || y > 9999 { fail Usage { message: "--year needs a year from 1990 on, not \"${clean(value, 40)}\"" } }
+            o.year = .Some(y)
+        }
+        "--exclude" => { o.excludes.push(value.clone()) }
+        "--author" => { o.authors.push(value.clone()) }
+        "--output" | "-o" => { o.output = value.clone() }
+        "--silence-days" => { o.rules.silence_days = days(flag, value)? }
+        "--quick-life-days" => { o.rules.quick_life_days = days(flag, value)? }
+        "--quick-silence-days" => { o.rules.quick_silence_days = days(flag, value)? }
+        "--dormant-days" => { o.rules.dormant_days = days(flag, value)? }
+        "--young-days" => { o.rules.young_days = days(flag, value)? }
+        _ => { o.rules.resurrection_gap_days = days(flag, value)? }
+    }
+}
+
+pub fn parse_args(args: Vec<str>) -> Options fails { Usage } {
+    let o = Options {}
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if arg == "--" { while i < args.len() { words.push(args[i].clone()); i += 1 }; break }
+        if !arg.starts_with("-") || arg == "-" { words.push(arg); continue }
+        let eq = if arg.starts_with("--") { arg.find("=") ?? arg.len() } else { arg.len() }
+        let flag = arg[0..eq].clone()
+        if takes_value(flag) {
+            if eq < arg.len() { set(mut o, flag, arg[eq + 1..].clone())? }
+            else if i < args.len() { set(mut o, flag, args[i])?; i += 1 }
+            else { fail Usage { message: "$flag needs a value" } }
+            continue
+        }
+        match arg {
+            "--all-time" => { o.all_time = true }
+            "--anonymous" => { o.anonymous = true }
+            "--json" => { o.json = true }
+            "--no-open" => { o.no_open = true }
+            "--all-authors" => { o.all_authors = true }
+            "--help" | "-h" => { o.help = true }
+            "--version" | "-V" => { o.version = true }
+            _ => fail Usage { message: "unknown option ${clean(arg, 60)}" },
+        }
+    }
+    if o.help || o.version { return o }
+    if o.all_time && o.year.is_some() { fail Usage { message: "choose --year or --all-time, not both" } }
+    if o.all_authors && !o.authors.is_empty() { fail Usage { message: "choose --author or --all-authors, not both" } }
+    if words.get_cloned(0) is .Some(w) && w == "mark" {
+        if words.len() != 3 { fail Usage { message: "usage: ripgit mark PATH abandoned|active|finished|ignore|clear" } }
+        if !is_mark(words[2]) { fail Usage { message: "\"${clean(words[2], 40)}\" is not a status; use abandoned, active, finished, ignore or clear" } }
+        o.mark = [words[1].clone(), words[2].clone()]
+        return o
+    }
+    if words.is_empty() { words.push(".") }
+    o.dirs = words
+    o
+}

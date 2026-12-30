@@ -1,38 +1,299 @@
 namespace ripgit
 
-priv fn skip(name: str) -> bool {
-    match name { "node_modules" | "target" | ".git" | "vendor" | "dist" | ".cache" => true, _ => false }
+/// A problem that ends the run, in words for the user.
+pub struct Trouble { pub message: str }
+
+priv fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out_no_sigpipe(s) ?? () }
+
+priv fn home_dir() -> str needs { std.sys.Env } {
+    let h = std.sys.Env.var("HOME") ?? ""
+    if std.path.is_abs(h) { std.path.normalize(h) } else { "" }
 }
 
-priv fn find(root: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
-    if depth == 0 { return }
-    let items = std.sys.Fs.list(root) catch { std.sys.IoError { .. } => return }
-    for it in items { if it.name == ".git" { out.push(root.clone()); break } }
-    for it in items {
-        if it.kind is .Dir && !skip(it.name) { find(std.path.join(root, it.name), depth - 1, mut out) }
+/// Unix time, or `RIPGIT_NOW` so that tests can stand still.
+priv fn clock() -> i64 needs { std.sys.Env, std.sys.Clock } {
+    if std.sys.Env.var("RIPGIT_NOW") is .Some(v) { let n = std.num.parse_i64(v) ?? 0; if n > EARLIEST { return n } }
+    std.sys.Clock.wall().ns / 1_000_000_000
+}
+
+priv fn real_dir(dir: str) -> str needs { std.sys.Fs } fails { Trouble } {
+    let shown = clean(dir, 300)
+    let real = std.path.resolve(dir) catch { std.sys.IoError { kind, .. } => fail Trouble { message: "$shown: ${kind.message()}" } }
+    let st = std.sys.Fs.stat(real) catch { std.sys.IoError { kind, .. } => fail Trouble { message: "$shown: ${kind.message()}" } }
+    if !(st.kind is .Dir) { fail Trouble { message: "$shown is not a folder" } }
+    let _ = std.sys.Fs.list(real) catch { std.sys.IoError { kind, .. } => fail Trouble { message: "$shown: ${kind.message()}" } }
+    real
+}
+
+/// Counts of repositories left out, in the order the methodology lists the reasons.
+priv struct Skips { priv by: Map<str, u64> = Map.new(), priv broken: Vec<str> = [] }
+
+priv fn Skips.add(mut s: Skips, reason: str, n: u64) {
+    if n == 0 { return }
+    let had = s.by.get_cloned(reason) ?? 0
+    s.by.insert(reason.clone(), had + n)
+}
+
+priv fn Skips.lose(mut s: Skips, path: str, reason: str) {
+    s.add(reason, 1)
+    if reason != "empty" && reason != "submodule" { s.broken.push("${clean(path, 200)}: ${reason_words(reason)}") }
+}
+
+priv fn Skips.list(s: Skips) -> Vec<Skip> {
+    let out: Vec<Skip> = []
+    s.by.for_each { reason, count => out.push(Skip { reason: reason.clone(), count }) }
+    out.sort_by { a, b => if a.count != b.count { b.count.cmp(a.count) } else { a.reason.cmp(b.reason) } }
+    out
+}
+
+/// Opens everything found, once per repository: linked worktrees share a `common_dir`.
+priv fn open_all(found: Vec<Found>, home: str, mut skips: Skips) -> Vec<Candidate> needs { std.sys.Fs } {
+    let out: Vec<Candidate> = []
+    let at: Map<str, u64> = Map.new()
+    for f in found {
+        match move open_found(f) {
+            .Bad(reason) => skips.lose(tilde(f.path, home), reason),
+            .Ready(c) => {
+                let key = c.repo.common_dir.clone()
+                let own = c.repo.git_dir == c.repo.common_dir
+                if at.get_cloned(key) is .Some(i) {
+                    if own { out[i] = c }
+                } else {
+                    at.insert(key, out.len())
+                    out.push(c)
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn progress(done: u64, total: u64) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_err_bytes("\r  Reading $done of $total") ?? ()
+}
+
+priv fn read_all(cs: Vec<Candidate>, id: Identity, now: i64, show: bool) -> Vec<Outcome> needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let done = std.sync.Atomic.new(0u64)
+    let out = std.tasks.par_map_dynamic(cs.view_of(), 1, { c =>
+        let o = read_repo(c, id, now)
+        let n = done.fetch_add(1, .Relaxed) + 1
+        if show && n % 5 == 0 { progress(n, cs.len()) }
+        o
+    })
+    if show { std.sys.Stdio.write_err_bytes("\r\u{1b}[K") ?? () }
+    out
+}
+
+/// Nobody is configured: suggest whoever started the most repositories here.
+priv fn who_are_you(hs: Vec<History>) -> str {
+    let tally: Map<str, u64> = Map.new()
+    for h in hs {
+        if h.root_author.is_empty() { continue }
+        let had = tally.get_cloned(h.root_author) ?? 0
+        tally.insert(h.root_author.clone(), had + 1)
+    }
+    let top: Vec<(str, u64)> = []
+    tally.for_each { who, n => top.push((who.clone(), n)) }
+    top.sort_by { a, b => if a.1 != b.1 { b.1.cmp(a.1) } else { a.0.cmp(b.0) } }
+    let out = "Git does not know who you are, so neither do we.\n\nSay whose projects to look for:\n  ripgit --author you@example.com\n"
+    if !top.is_empty() { out.push("\nMost repositories here were started by:\n") }
+    for i in 0..std.num.min(top.len(), 5) { out.push("  ${pad_left("${top[i].1}", 4)}  ${top[i].0}\n") }
+    out.push("\nOr tell Git once: git config --global user.email you@example.com")
+    out
+}
+
+priv fn under(path: str, dir: str) -> bool { path == dir || dir == "/" || path.starts_with("$dir/") }
+
+priv fn inside_repo(path: str, cs: Vec<Candidate>) -> bool {
+    for c in cs { if under(path, c.path) || under(path, c.repo.common_dir) || under(path, c.repo.git_dir) { return true } }
+    false
+}
+
+/// Where the output goes. rip never writes inside a repository it reads.
+priv fn choose_output(o: Options, home: str, label: str, cs: Vec<Candidate>) -> str needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    if !o.output.is_empty() {
+        let dir = std.path.parent(o.output) ?? "."
+        let real = real_dir(if dir.is_empty() { "." } else { dir })?
+        let path = std.path.join(real, std.path.file_name(o.output) ?? "")
+        if (try std.sys.Fs.stat(path)) is .Ok(st) { if st.kind is .Dir { fail Trouble { message: "${clean(o.output, 300)} is a folder; --output needs a file" } } }
+        if inside_repo(path, cs) { fail Trouble { message: "${clean(o.output, 300)} is inside a repository being read. rip never writes there; choose another place for --output" } }
+        return path
+    }
+    let xdg = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+    let file = "rip-$label.html"
+    let cache = if std.path.is_abs(xdg) { std.path.join(xdg, "rip") } else if !home.is_empty() { std.path.join(home, ".cache/rip") } else { "" }
+    if !cache.is_empty() && !inside_repo(cache, cs) { return std.path.join(cache, file) }
+    let tmp = std.sys.Env.var("TMPDIR") ?? ""
+    std.path.join(if std.path.is_abs(tmp) { tmp } else { "/tmp" }, "rip-report/$file")
+}
+
+priv fn save(path: str, text: str) needs { std.sys.Fs } fails { Trouble } {
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+        std.sys.Fs.write(path, std.bytes.of_str(text))?
+    } catch { std.sys.IoError { kind, .. } => fail Trouble { message: "cannot write ${clean(path, 300)}: ${kind.message()}" } }
+}
+
+/// Hands the file to the desktop as one argument; no shell ever sees the path.
+priv fn open_browser(path: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    let mac = std.os.target() is .MacOs
+    if !mac && (std.sys.Env.var("DISPLAY") ?? "").is_empty() && (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() { return false }
+    let cmd = std.sys.command(if mac { "/usr/bin/open" } else { "xdg-open" })
+    std.sys.arg(mut cmd, path)
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true,
+    }) catch { std.sys.IoError { .. } => return false }
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => true,
+        .Err(std.sys.IoDetachError { child: left, error: _ }) => { std.sys.IoChild.abort(move left); false }
     }
 }
 
-priv fn report(path: str) -> str needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
-    let repo = git.open(path)?
-    let store = git.object.Store.open(repo)?
-    let .Some(head) = git.refs.resolve_head(repo)? else { return "$path: empty" }
-    let w = git.rev.Walk.new(git.rev.WalkOptions {})
-    w.push(head)
-    let all = w.walk(mut store)?
-    let last = all[0].commit
-    let first = all[all.len() - 1].commit
-    "$path: ${all.len()} commits, first ${first.author.timestamp}, last ${last.author.timestamp}, last words: ${last.summary}"
+priv fn columns() -> u64 needs { std.sys.Fs, std.sys.Tty, std.sys.Env, std.sys.Stdio } {
+    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
+    if set > 0 { return set }
+    if !std.sys.Stdio.is_tty(1) { return 80 }
+    let fd = std.sys.Fs.open("/dev/tty", .ReadNonBlock) catch { std.sys.IoError { .. } => return 80 }
+    let ws = try std.sys.Tty.winsize(fd)
+    std.sys.Fs.close(move fd) ?? ()
+    if ws is .Ok(w) && w.cols > 0 { w.cols.to_u64() } else { 80 }
+}
+
+priv fn use_color() -> bool needs { std.sys.Env, std.sys.Stdio } {
+    std.sys.Stdio.is_tty(1) && (std.sys.Env.var("NO_COLOR") ?? "").is_empty() && (std.sys.Env.var("TERM") ?? "") != "dumb"
+}
+
+pub bundle World = { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Tty, std.sys.Process, std.tasks.Tasks }
+
+priv fn mark(o: Options, home: str, now: i64) needs { World } fails { Trouble } {
+    let path = real_dir(o.mark[0])?
+    let status = o.mark[1]
+    let dir = config_dir(home)
+    let marks = load_marks(dir) catch { BadMarks { path } => fail Trouble { message: "${clean(path, 300)} is damaged; fix or delete it" } }
+    let repo = git.open(path) catch { _ => fail Trouble { message: "${clean(o.mark[0], 300)} is not a Git repository" } }
+    let top = if repo.bare { repo.git_dir.clone() } else { repo.root.clone() }
+    let c = match move open_found(Found { path: top.clone(), bare: repo.bare }) {
+        .Ready(c) => c,
+        .Bad(reason) => fail Trouble { message: "${clean(top, 300)}: ${reason_words(reason)}" },
+    }
+    let root = match read_repo(c, Identity { everyone: true }, now) { .Read(h) => h.root.clone(), .Skipped(_) => "" }
+    marks.set(top, root, status)
+    save_marks(dir, marks) catch { std.sys.IoError { kind, path } => fail Trouble { message: "cannot write ${clean(path, 300)}: ${kind.message()}" } }
+    let name = clean(tilde(top, home), 300)
+    say(if status == "clear" { "Cleared the mark on $name.\n" } else { "Marked $name as $status. Run ripgit again to see it.\n" })
+}
+
+priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } {
+    let timer = std.time.Timer.start()
+    let search = Search { home: home.clone(), excludes: o.excludes.clone() }
+    for d in o.dirs { search.visit(real_dir(d)?, true, 64) }
+    let marks = load_marks(config_dir(home)) catch { BadMarks { path } => fail Trouble { message: "${clean(path, 300)} is damaged; fix or delete it" } }
+
+    let skips = Skips {}
+    let cs = open_all(search.repos, home, mut skips)
+    let year: Option<i64> = if o.all_time { .None } else { .Some(o.year ?? year_of(now, 0)) }
+    let label = if year is .Some(y) { "$y" } else { "all" }
+    let target = if o.json && o.output.is_empty() { "" } else { choose_output(o, home, label, cs)? }
+
+    let id = Identity {}
+    if o.all_authors { id.everyone = true }
+    else if !o.authors.is_empty() { for a in o.authors { id.add_author(a) } }
+    else {
+        id = global_identity(home)
+        for c in cs { id.add(c.config) }
+    }
+    let nobody = id.is_empty()
+    if nobody { id.everyone = true }
+
+    let show = std.sys.Stdio.is_tty(2)
+    let hs: Vec<History> = []
+    let outcomes = read_all(cs, id, now, show)
+    for i in 0..outcomes.len() {
+        match outcomes[i] {
+            .Read(h) => hs.push(h.clone()),
+            .Skipped(reason) => skips.lose(tilde(cs[i].path, home), reason),
+        }
+    }
+    if nobody && !cs.is_empty() { fail Trouble { message: who_are_you(hs) } }
+
+    let groups: Map<u64, Vec<u64>> = Map.new()
+    let of = group(hs)
+    for i in 0..of.len() {
+        let members = groups.get_cloned(of[i]) ?? []
+        members.push(i)
+        groups.insert(of[i], members)
+    }
+    let all: Vec<Body> = []
+    let rest: Vec<Body> = []
+    let analysed: u64 = 0
+    for members in groups.values_view() {
+        skips.add("duplicate_clone", members.len() - 1)
+        match move describe(hs, members, o.rules) {
+            .Err(reason) => skips.add(reason, 1),
+            .Ok(b) => {
+                let set = marks.find(b.root, b.paths)
+                if set == "ignore" { skips.add("excluded", 1); continue }
+                b.manual = !set.is_empty()
+                b.status = if b.manual { set } else { classify(b.born, b.died, b.sign, now, o.rules) }
+                if year.is_some() && b.born.is_none() { skips.add("shallow_history", 1); continue }
+                analysed += 1
+                if year is .Some(y) { if (born_year(b) ?? 0) != y { rest.push(b); continue } }
+                all.push(b)
+            }
+        }
+    }
+    all.sort_by { a, b => born_first(a, b) }
+    skips.add("excluded", search.excluded)
+
+    let emails: Set<u64> = Set.new()
+    for h in hs { for e in h.emails { let _ = emails.insert(e) } }
+    let summary = summarise(all, o.anonymous)
+    let tells = tell(all, rest, year, now)
+    let grave = epitaph(all, summary, tells, year)
+    let list = skips.list()
+    let left: u64 = 0
+    for s in list { left += s.count }
+    let report = Report {
+        generated_at: now, anonymous: o.anonymous,
+        period: Period { kind: if year.is_some() { "year" } else { "all" }, year, label: if year.is_some() { label.clone() } else { "All time" } },
+        author: Author { mode: if o.all_authors { "all" } else if id.explicit { "explicit" } else { "auto" }, identities: emails.len() },
+        scan: Scan { ms: timer.elapsed_ms(), repos_found: analysed + left, repos_analyzed: analysed, skipped: list },
+        rules: o.rules,
+        insights: insights(summary, tells, grave.id, year),
+        summary, epitaph: grave, projects: projects_of(all, home, now, o.anonymous),
+    }
+    let json = std.json.encode(report)
+    if o.json {
+        if target.is_empty() { say(json); say("\n") } else { save(target, json)? }
+        return
+    }
+    if report.scan.repos_found == 0 {
+        say("\n  No Git repositories here. Nothing buried, nothing to dig up.\n  Try the folder where you keep code: ripgit ~/Developer\n\n")
+        return
+    }
+    save(target, fill_page(PAGE, json))?
+    let extras = Extras {
+        report_path: clean(tilde(target, home), 400), broken: if o.anonymous { [] } else { skips.broken.clone() },
+        folders_unreadable: search.unreadable, older: rest.len(),
+    }
+    say(render(report, extras, columns(), use_color()))
+    if !o.no_open && std.sys.Stdio.is_tty(1) { let _ = open_browser(target) }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        let repos: Vec<str> = []
-        for a in std.os.args() { find(a, 8, mut repos) }
-        for r in repos {
-            let line = report(r) catch { _ => "$r: unreadable" }
-            std.sys.Stdio.write_out("$line\n") ?? ()
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let o = parse_args(std.os.args()) catch {
+            Usage { message } => { std.sys.Stdio.eprintln("ripgit: $message\nTry: ripgit --help"); return 2 },
         }
-        0
+        if o.help { say(HELP); return 0 }
+        if o.version { say("ripgit $VERSION\n"); return 0 }
+        let home = home_dir()
+        let now = clock()
+        try {
+            if o.mark.is_empty() { scan(o, home, now)? } else { mark(o, home, now)? }
+            0
+        } catch {
+            Trouble { message } => { std.sys.Stdio.eprintln("ripgit: $message"); 1 },
+        }
     }
 }

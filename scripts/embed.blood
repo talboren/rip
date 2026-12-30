@@ -1,0 +1,23 @@
+namespace embed
+
+// Blood has no way to include a file at compile time, so the page becomes a string constant.
+// Usage: blood run scripts/embed.blood -- PAGE.html OUT.blood
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 { std.sys.Stdio.eprintln("usage: embed PAGE.html OUT.blood"); return 2 }
+        try {
+            let page = std.sys.Fs.read_text(args[0])?
+            // The raw string below ends at the first quote followed by this many #.
+            let hashes = "#"
+            while page.contains("\"$hashes") { hashes.push("#") }
+            if !page.contains(">__RIP_DATA__<") { std.sys.Stdio.eprintln("embed: ${args[0]} has no __RIP_DATA__ line"); return 1 }
+            let out = "namespace ripgit\n\n// Generated from ${args[0]} by scripts/embed.blood. Do not edit.\npub const PAGE: str = r$hashes\"$page\"$hashes\n"
+            std.sys.Fs.write(args[1], std.bytes.of_str(out))?
+            0
+        } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("embed: $path: ${kind.message()}"); 1 },
+            _ => { std.sys.Stdio.eprintln("embed: ${args[0]} is not UTF-8"); 1 },
+        }
+    }
+}

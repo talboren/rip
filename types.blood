@@ -1,0 +1,235 @@
+namespace ripgit
+
+pub const VERSION: str = "0.1.0"
+
+/// Thresholds behind every classification, printed in the report exactly as used.
+@derive(std.Json, Copy)
+pub struct Rules {
+    pub young_days: u64 = 14
+    pub quick_life_days: u64 = 7
+    pub quick_silence_days: u64 = 30
+    pub silence_days: u64 = 90
+    pub dormant_days: u64 = 30
+    pub resurrection_gap_days: u64 = 90
+}
+
+@derive(std.Json)
+pub struct Period {
+    pub kind: str
+    pub year: Option<i64>
+    pub label: str
+}
+
+@derive(std.Json)
+pub struct Author {
+    pub mode: str
+    pub identities: u64
+}
+
+@derive(std.Json)
+pub struct Skip {
+    pub reason: str
+    pub count: u64
+}
+
+@derive(std.Json)
+pub struct Scan {
+    pub ms: u64
+    pub repos_found: u64
+    pub repos_analyzed: u64
+    pub skipped: Vec<Skip>
+}
+
+@derive(std.Json)
+pub struct Named {
+    pub name: str
+    pub count: u64
+}
+
+@derive(std.Json)
+pub struct Phrase {
+    pub text: str
+    pub count: u64
+    pub generic: bool
+}
+
+@derive(std.Json)
+pub struct Summary {
+    pub started: u64 = 0
+    pub abandoned: u64 = 0
+    pub dormant: u64 = 0
+    pub active: u64 = 0
+    pub young: u64 = 0
+    pub finished: u64 = 0
+    pub one_commit: u64 = 0
+    pub dead_within_day: u64 = 0
+    pub dead_within_week: u64 = 0
+    pub median_lifespan_s: Option<i64> = .None
+    pub commits_total: u64 = 0
+    pub commits_in_abandoned: u64 = 0
+    pub resurrected: u64 = 0
+    pub longest_gap_s: Option<i64> = .None
+    pub after_midnight: u64 = 0
+    pub peak_hour: Option<u64> = .None
+    pub peak_weekday: Option<u64> = .None
+    pub by_hour: Vec<u64> = []
+    pub by_weekday: Vec<u64> = []
+    pub deaths_by_month: Vec<u64> = []
+    pub top_language_abandoned: Option<Named> = .None
+    pub common_first: Option<Phrase> = .None
+    pub common_last: Option<Phrase> = .None
+    pub longest: Option<str> = .None
+    pub shortest: Option<str> = .None
+    pub biggest: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct Epitaph {
+    pub id: str
+    pub title: str
+    pub line: str
+}
+
+@derive(std.Json)
+pub struct Insight {
+    pub id: str
+    pub headline: str
+    pub text: str
+    pub share_safe: bool
+}
+
+@derive(std.Json)
+pub struct Project {
+    pub id: str
+    pub name: str
+    pub path: Option<str>
+    pub status: str
+    pub status_source: str
+    pub born: Option<i64>
+    pub died: i64
+    pub tz_min: i64
+    pub lifespan_s: Option<i64>
+    pub silent_s: i64
+    pub commits: u64
+    pub active_days: u64
+    pub contributors: u64
+    pub language: Option<str>
+    pub files: Option<u64>
+    pub size_bytes: Option<u64>
+    pub lines_added: Option<u64>
+    pub lines_removed: Option<u64>
+    pub first_words: Option<str>
+    pub last_words: Option<str>
+    pub resurrections: u64
+    pub longest_gap_s: Option<i64>
+    pub has_remote: bool
+    pub tags: u64
+    pub shallow: bool
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub schema: u64 = 1
+    pub tool_version: str = VERSION
+    pub generated_at: i64
+    pub demo: bool = false
+    pub anonymous: bool
+    pub period: Period
+    pub author: Author
+    pub scan: Scan
+    pub rules: Rules
+    pub summary: Summary
+    pub epitaph: Epitaph
+    pub insights: Vec<Insight>
+    pub projects: Vec<Project>
+}
+
+/// One human commit, dated by the methodology's rules.
+@derive(Copy)
+pub struct Rec {
+    /// Leading 8 bytes of the commit id.
+    pub id: u64
+    /// Equal for copies of one commit: rebases, cherry-picks, stale remote branches.
+    pub key: u64
+    /// When it was written, or 0 if neither of its clocks is believable.
+    pub t: i64
+    /// Latest believable moment anyone touched it.
+    pub sign: i64
+    pub tz: i32
+    /// Hash of the author's email, or 0 for the user.
+    pub who: u64
+    /// Parents rank below children within one repository.
+    pub rank: u32
+    /// Index into `History.subjects`; only the user's own commits keep theirs.
+    pub subject: u32
+    pub mine: bool
+}
+
+/// Everything read from one repository.
+pub struct History {
+    pub path: str
+    pub name: str
+    pub bare: bool = false
+    pub remote: str = ""
+    pub has_remote: bool = false
+    pub shallow: bool = false
+    pub tags: u64 = 0
+    pub tip: u64 = 0
+    /// Commit id where first parents lead from `HEAD`; empty when the clone is shallow.
+    pub root: str = ""
+    pub root_key: u64 = 0
+    pub root_author: str = ""
+    pub commits: Vec<Rec> = []
+    pub subjects: Vec<str> = []
+    /// Every commit id prefix, sorted, bots included.
+    pub ids: Vec<u64> = []
+    /// Hashes of the distinct emails the user committed with.
+    pub emails: Vec<u64> = []
+    pub tree: Option<Tree> = .None
+}
+
+/// What the `HEAD` tree holds.
+pub struct Tree {
+    pub files: u64 = 0
+    pub bytes: u64 = 0
+    pub language: Option<str> = .None
+    pub readme_only: bool = false
+}
+
+pub enum Outcome {
+    Read(History)
+    /// Why this repository is not in the report.
+    Skipped(str)
+}
+
+/// One project: a repository, or several clones of one pooled together.
+pub struct Body {
+    pub path: str
+    pub name: str
+    pub root: str
+    pub paths: Vec<str> = []
+    pub born: Option<i64> = .None
+    pub died: i64 = 0
+    pub tz: i64 = 0
+    pub sign: i64 = 0
+    pub commits: u64 = 0
+    pub active_days: u64 = 0
+    pub contributors: u64 = 0
+    pub longest_gap: Option<i64> = .None
+    pub after_gap: u64 = 0
+    pub resurrections: u64 = 0
+    pub by_hour: Vec<u64> = []
+    pub by_weekday: Vec<u64> = []
+    pub readme_commits: u64 = 0
+    pub first_words: str = ""
+    pub last_words: str = ""
+    pub tree: Option<Tree> = .None
+    pub has_remote: bool = false
+    pub tags: u64 = 0
+    pub shallow: bool = false
+    pub status: str = ""
+    pub manual: bool = false
+    pub lines: Option<(u64, u64)> = .None
+}
+
+pub fn Body.lifespan(b: Body) -> Option<i64> { if b.born is .Some(t) { .Some(b.died - t) } else { .None } }

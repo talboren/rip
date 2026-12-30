@@ -1,0 +1,33 @@
+namespace ripgit
+
+test "local time uses the commit's own offset" {
+    // 2025-12-31 22:30 UTC is already 2026 two hours east.
+    let t: i64 = 1767220200
+    assert year_of(t, 0) == 2025
+    assert year_of(t, 120) == 2026
+    let at = local(t, 120)
+    assert at.hour == 0
+    assert at.weekday == 4
+    assert month_of(t, 120) == 0
+}
+
+test "times before 1970 still land on the right day" {
+    let at = local(-1, 0)
+    assert at.day == -1
+    assert at.hour == 23
+    assert at.weekday == 3
+}
+
+test "impossible offsets are ignored" {
+    assert sane_tz(5999) == 0
+    assert sane_tz(-720) == -720
+}
+
+test "a commit without a believable author time falls back to its committer time" {
+    let now: i64 = 1798718400
+    assert date_commit(0, 1775304000, now) == (1775304000, 1775304000)
+    assert date_commit(1772366400, 1797768000, now) == (1772366400, 1797768000)
+    assert date_commit(1812542400, 1812542400, now) == (0, 0)
+    assert date_commit(now + 3600, now + 3600, now) == (now, now)
+    assert date_commit(std.i64.MAX, std.i64.MIN + 1, now) == (0, 0)
+}

@@ -1,0 +1,178 @@
+namespace ripgit
+
+/// What the terminal shows besides the report itself.
+pub struct Extras {
+    pub report_path: str = ""
+    /// Folders and reasons, for repositories that could not be read.
+    pub broken: Vec<str> = []
+    pub folders_unreadable: u64 = 0
+    /// Projects of the user born outside the period.
+    pub older: u64 = 0
+}
+
+priv struct Pen { priv out: str = "", priv color: bool }
+
+priv fn Pen.ink(p: Pen, code: str, s: str) -> str { if p.color { "\u{1b}[${code}m$s\u{1b}[0m" } else { s.clone() } }
+priv fn Pen.line(mut p: Pen, s: str) { p.out.push(std.text.trim_end(s)); p.out.push("\n") }
+
+/// Words of `s` in lines of at most `w` columns.
+pub fn wrap(s: str, w: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let line = ""
+    for word in s.split(" ") {
+        if !line.is_empty() && width(line) + 1 + width(word) > w { out.push(std.mem.replace(mut line, "")) }
+        if !line.is_empty() { line.push(" ") }
+        line.push(fit(word, w))
+    }
+    if !line.is_empty() { out.push(line) }
+    out
+}
+
+priv const STONE: u64 = 17
+
+priv fn stone(n: str, label: str) -> Vec<str> {
+    [
+        "    ▄▄█████▄▄    ",
+        "  ▄███████████▄  ",
+        "  ███ R I P ███  ",
+        "  ███${centre(n, 7)}███  ",
+        "  ███${centre(label, 7)}███  ",
+        "  █████████████  ",
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    ]
+}
+
+priv fn centre(s: str, w: u64) -> str {
+    let t = fit(s, w)
+    let left = (w - width(t)) / 2
+    pad(std.text.concat(std.text.repeat(" ", left), t), w)
+}
+
+priv fn bar(n: u64, of: u64, w: u64) -> str {
+    if of == 0 || n == 0 { return "" }
+    std.text.repeat("█", std.num.max(n * w / of, 1))
+}
+
+/// Months that overlap the last 90 days can still fill up.
+priv fn month_row(r: Report) -> str {
+    let marks: [str; 8] = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+    let most: u64 = 1
+    for n in r.summary.deaths_by_month { most = std.num.max(most, n) }
+    let open_from: u64 = if r.period.year is .Some(y) && year_of(r.generated_at - 90 * DAY, 0) == y { month_of(r.generated_at - 90 * DAY, 0) } else { 12 }
+    let out = ""
+    for m in 0..12 {
+        let n = r.summary.deaths_by_month[m]
+        out.push(if n > 0 { marks[(n * 8 - 1) / most % 8] } else if m >= open_from { "?" } else { "·" })
+        out.push("  ")
+    }
+    out
+}
+
+/// Why a repository was left out, for people.
+pub fn reason_words(reason: str) -> str {
+    match reason {
+        "no_commits_by_you" => "no commits by you",
+        "not_yours" => "mostly other people's work",
+        "duplicate_clone" => "another clone of the same project",
+        "submodule" => "submodule",
+        "excluded" => "excluded by you",
+        "empty" => "no commits at all",
+        "unreadable" => "no permission to read",
+        "corrupt" => "damaged",
+        "bad_dates" => "no believable date",
+        "shallow_history" => "shallow clone, birth unknown",
+        "unsupported_reftable" => "reftable refs, not supported yet",
+        "unsupported_pack_index" => "version 1 pack index, not supported yet",
+        "unsupported_multi_pack_index" => "multi-pack index only, not supported yet",
+        _ => "a format rip can't read",
+    }
+}
+
+/// The whole summary, at most `columns` wide, with colour codes only when `color` is set.
+pub fn render(r: Report, x: Extras, columns: u64, color: bool) -> str {
+    let w = std.num.clamp(columns, 24, 84)
+    let p = Pen { color }
+    let s = r.summary
+    p.line("")
+
+    // The stone, with the epitaph beside it when there is room.
+    let side = w >= 58
+    let text_w = if side { w - STONE - 6 } else { w - 2 }
+    let words: Vec<str> = []
+    for t in wrap(r.epitaph.title, text_w) { words.push(p.ink("1;35", t)) }
+    for t in wrap(r.epitaph.line, text_w) { words.push(t.clone()) }
+    words.push("")
+    let life = s.active + s.young + s.dormant
+    let counts: Vec<str> = [
+        "${p.ink("1", thousands(s.started))} started", "${p.ink("1;31", thousands(s.abandoned))} abandoned", "${p.ink("1;32", thousands(life))} breathing",
+    ]
+    if w >= 46 { words.push(std.text.join(counts, "  ")) } else { for c in counts { words.push(c.clone()) } }
+    let carved: Vec<str> = if s.started == 0 { ["  ▔▔▔▔▔▔▔▔▔▔▔▔▔  "] } else { stone(thousands(s.abandoned), r.period.label) }
+    if side {
+        let top = if carved.len() > words.len() { (carved.len() - words.len()) / 2 } else { 0 }
+        for i in 0..std.num.max(carved.len(), words.len() + top) {
+            let left = carved.get_cloned(i) ?? std.text.repeat(" ", STONE)
+            let right = if i >= top { words.get_cloned(i - top) ?? "" } else { "" }
+            p.line("  ${p.ink("90", left)}    $right")
+        }
+    } else {
+        for l in carved { p.line(" ${p.ink("90", l)}") }
+        for l in words { p.line(" $l") }
+    }
+    p.line("")
+
+    if s.started > 0 {
+        let rows: Vec<(str, u64, str)> = [
+            ("abandoned", s.abandoned, "31"), ("dormant", s.dormant, "33"), ("active", s.active, "32"), ("young", s.young, "36"), ("finished", s.finished, "34"),
+        ]
+        for row in rows {
+            if row.1 == 0 { continue }
+            p.line("  ${pad(row.0, 10)} ${pad_left(thousands(row.1), 5)}  ${p.ink(row.2, bar(row.1, s.started, std.num.min(w - 22, 40)))}")
+        }
+        p.line("")
+    }
+    if s.abandoned > 0 && w >= 42 {
+        p.line("  ${p.ink("1", "When they went quiet")}")
+        p.line("  J  F  M  A  M  J  J  A  S  O  N  D")
+        p.line("  ${p.ink("31", month_row(r))}")
+        p.line("")
+    }
+
+    let dead: Vec<u64> = []
+    for i in 0..r.projects.len() { if r.projects[i].status == "abandoned" { dead.push(i) } }
+    dead.sort_by { a, b => r.projects[b].died.cmp(r.projects[a].died) }
+    if !dead.is_empty() {
+        p.line("  ${p.ink("1", "Most recently departed")}")
+        let name_w = std.num.min(28, w / 2 - 4)
+        for i in 0..std.num.min(dead.len(), 5) {
+            let d = r.projects[dead[i]]
+            let lived = if d.lifespan_s is .Some(l) { if d.commits == 1 { "one commit" } else { "lived ${duration(l)}" } } else { "age unknown" }
+            let said = if d.last_words is .Some(q) { ", \"$q\"" } else { "" }
+            p.line("  ${p.ink("90", "✝")} ${pad(d.name, name_w)} ${p.ink("90", fit("$lived$said", w - name_w - 6))}")
+        }
+        p.line("")
+    }
+    for i in 0..std.num.min(r.insights.len(), 3) {
+        let lines = wrap(r.insights[i].text, w - 4)
+        for j in 0..lines.len() { p.line(if j == 0 { "  ${p.ink("35", "•")} ${lines[j]}" } else { "    ${lines[j]}" }) }
+    }
+    if !r.insights.is_empty() { p.line("") }
+
+    if s.started == 0 && x.older > 0 {
+        p.line("  ${count_of(x.older, "older project")} ${if x.older == 1 { "is" } else { "are" }} waiting. Try: ripgit --all-time")
+        p.line("")
+    }
+    let left: u64 = 0
+    for k in r.scan.skipped { left += k.count }
+    let secs = "${r.scan.ms / 1000}.${r.scan.ms % 1000 / 100}"
+    for l in wrap("Found ${thousands(r.scan.repos_found)} ${if r.scan.repos_found == 1 { "repository" } else { "repositories" }} in $secs s. Left out: ${thousands(left)}.", w - 2) { p.line("  ${p.ink("90", l)}") }
+    for k in r.scan.skipped { p.line("  ${p.ink("90", fit("${pad_left(thousands(k.count), 6)} ${reason_words(k.reason)}", w - 2))}") }
+    if x.folders_unreadable > 0 { p.line("  ${p.ink("90", fit("${count_of(x.folders_unreadable, "folder")} could not be opened.", w - 2))}") }
+    for i in 0..std.num.min(x.broken.len(), 5) { p.line("  ${p.ink("33", "!")} ${fit(x.broken[i], w - 4)}") }
+    if x.broken.len() > 5 { p.line("    and ${x.broken.len() - 5} more") }
+    p.line("")
+    if !x.report_path.is_empty() { p.line("  ${p.ink("1", "Report")}  ${x.report_path}") }
+    if s.abandoned > 0 { p.line("  ${p.ink("90", fit("Not dead? ripgit mark PATH finished", w - 2))}") }
+    p.line("")
+    p.out
+}

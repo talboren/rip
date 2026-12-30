@@ -1,0 +1,99 @@
+namespace ripgit
+
+const NOW: i64 = 1798718400
+
+priv fn rec(id: u64, days_ago: i64, mine: bool) -> Rec {
+    let t = NOW - days_ago * DAY
+    Rec { id, key: id, t, sign: t, tz: 0, who: if mine { 0 } else { 9 }, rank: id.to_u32(), subject: 0, mine }
+}
+
+priv fn repo(path: str, recs: Vec<Rec>) -> History {
+    let ids: Vec<u64> = []
+    for r in recs { ids.push(r.id) }
+    let n = recs.len()
+    History { path: path.clone(), name: path.clone(), root: "r${recs[0].id}", root_key: recs[0].id, tip: recs[n - 1].id, ids, commits: recs.clone(), subjects: ["note"] }
+}
+
+priv fn reason(hs: Vec<History>, members: Vec<u64>) -> str { match describe(hs, members, Rules {}) { .Ok(_) => "ok", .Err(r) => r.clone() } }
+
+priv fn after(born: i64, died: i64) -> str { classify(.Some(NOW - born * DAY), NOW - died * DAY, NOW - died * DAY, NOW, Rules {}) }
+
+test "the boundaries of every rule" {
+    let r = Rules {}
+    assert after(305, 305) == "abandoned"
+    assert after(30, 30) == "abandoned"
+    assert after(26, 26) == "active"
+    assert after(13, 13) == "young"
+    assert after(14, 14) == "active"
+    assert after(60, 54) == "abandoned"
+    assert after(60, 53) == "dormant"
+    assert after(355, 89) == "dormant"
+    assert after(355, 90) == "abandoned"
+    // Without a birth, the quick-death rule can't apply.
+    assert classify(.None, NOW - 40 * DAY, NOW - 40 * DAY, NOW, r) == "dormant"
+    // Someone else's commit is a sign of life.
+    assert classify(.Some(NOW - 300 * DAY), NOW - 270 * DAY, NOW - 11 * DAY, NOW, r) == "active"
+}
+
+test "half the commits, or the root and a quarter" {
+    let theirs: Vec<Rec> = [rec(1, 100, false), rec(2, 99, true), rec(3, 98, true), rec(4, 97, false)]
+    assert reason([repo("a", theirs)], [0]) == "ok"
+    theirs.push(rec(5, 96, false))
+    assert reason([repo("a", theirs)], [0]) == "not_yours"
+    let founded: Vec<Rec> = [rec(1, 100, true), rec(2, 99, false), rec(3, 98, false), rec(4, 97, false)]
+    assert reason([repo("a", founded)], [0]) == "ok"
+    founded.push(rec(5, 96, false))
+    assert reason([repo("a", founded)], [0]) == "not_yours"
+    assert reason([repo("a", [rec(1, 5, false)])], [0]) == "no_commits_by_you"
+}
+
+test "a shallow clone has no founder and no birth" {
+    let h = repo("a", [rec(1, 100, true), rec(2, 99, false), rec(3, 98, false)])
+    h.shallow = true
+    assert reason([h.clone()], [0]) == "not_yours"
+    let own = repo("b", [rec(1, 200, true), rec(2, 100, true)])
+    own.shallow = true
+    let .Ok(b) = describe([own], [0], Rules {}) else { assert false; return }
+    assert b.born.is_none()
+    assert b.longest_gap.is_none()
+    assert b.resurrections == 0
+    assert b.died == NOW - 100 * DAY
+}
+
+test "clones pool, templates don't" {
+    let a = repo("a", [rec(1, 300, true)])
+    let ahead = repo("b", [rec(1, 300, true), rec(2, 16, true)])
+    let split = repo("c", [rec(1, 300, true), rec(3, 200, true)])
+    let hs: Vec<History> = [move a, move ahead, move split]
+    // b and c contain a's tip, so all three are one project.
+    assert group(hs) == [0, 0, 0]
+    // Two projects grown from one template share a root and nothing else.
+    let two: Vec<History> = [repo("b", [rec(1, 300, true), rec(2, 16, true)]), repo("c", [rec(1, 300, true), rec(3, 200, true)])]
+    assert group(two) == [0, 1]
+    two[0].remote = "host/x"
+    two[1].remote = "host/x"
+    assert group(two) == [0, 0]
+    let .Ok(b) = describe(two, [0, 1], Rules {}) else { assert false; return }
+    assert b.commits == 3
+    assert b.resurrections == 2
+    assert b.after_gap == 1
+    assert b.longest_gap == .Some(184 * DAY)
+}
+
+test "copies of a commit count once" {
+    let copy = rec(8, 100, true)
+    copy.key = 1
+    let .Ok(b) = describe([repo("a", [rec(1, 100, true), copy])], [0], Rules {}) else { assert false; return }
+    assert b.commits == 1
+    assert b.longest_gap.is_none()
+}
+
+test "undated commits count, but only in commits" {
+    let lost = rec(2, 0, true)
+    lost.t = 0
+    lost.sign = 0
+    let .Ok(b) = describe([repo("a", [rec(1, 100, true), lost])], [0], Rules {}) else { assert false; return }
+    assert b.commits == 2
+    assert b.active_days == 1
+    assert reason([repo("a", [lost])], [0]) == "bad_dates"
+}

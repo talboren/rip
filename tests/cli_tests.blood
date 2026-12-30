@@ -1,0 +1,42 @@
+namespace ripgit
+
+priv fn refusal(args: Vec<str>) -> str { try { let _ = parse_args(args)?; "" } catch { Usage { message } => message } }
+
+test "options and folders mix" {
+    let o = parse_args(["a", "--year=2024", "--exclude", "x", "--exclude=y", "--author", "me@x.dev", "--no-open", "b"])?
+    assert o.dirs == ["a", "b"]
+    assert o.year == .Some(2024)
+    assert o.excludes == ["x", "y"]
+    assert o.authors == ["me@x.dev"]
+    assert o.no_open
+}
+
+test "the current folder is the default, and -- ends options" {
+    assert parse_args([])?.dirs == ["."]
+    assert parse_args(["--", "--json"])?.dirs == ["--json"]
+}
+
+test "wrong usage is refused with the reason" {
+    assert refusal(["--nope"]).contains("--nope")
+    assert refusal(["--year"]).contains("needs a value")
+    assert refusal(["--year", "soon"]).contains("soon")
+    assert refusal(["--year", "2024", "--all-time"]).contains("not both")
+    assert refusal(["--author", "a", "--all-authors"]).contains("not both")
+    assert refusal(["--silence-days", "-3"]).contains("whole number")
+    assert refusal(["--silence-days", "99999999999999999999999"]).contains("whole number")
+    assert refusal(["mark", "x"]).contains("usage")
+    assert refusal(["mark", "x", "dead"]).contains("not a status")
+    assert refusal(["--\u{1b}[31m"]) == "unknown option --"
+}
+
+test "thresholds reach the rules" {
+    let o = parse_args(["--silence-days", "10", "--young-days=0", "--resurrection-gap-days", "5"])?
+    assert o.rules.silence_days == 10
+    assert o.rules.young_days == 0
+    assert o.rules.resurrection_gap_days == 5
+}
+
+test "a folder called mark needs ./" {
+    assert parse_args(["mark", ".", "finished"])?.mark == [".", "finished"]
+    assert parse_args(["./mark"])?.dirs == ["./mark"]
+}

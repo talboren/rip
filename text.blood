@@ -1,0 +1,183 @@
+namespace ripgit
+
+/// Characters that move the cursor, reorder text or hide it. Bidirectional controls and
+/// zero-width marks can make one name look like another.
+priv fn unprintable(c: u32) -> bool {
+    c < 32 || (c >= 0x7F && c < 0xA0) || c == 0x200B || c == 0x200E || c == 0x200F
+        || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF
+        || (c >= 0xFFF9 && c <= 0xFFFB) || (c >= 0xE0000 && c <= 0xE007F)
+}
+
+/// End of the terminal escape sequence whose ESC is at `at`.
+priv fn escape_end(b: [u8], at: u64) -> u64 {
+    let n = b.len()
+    let i = at + 1
+    if i >= n { return n }
+    let kind = b[i]
+    i += 1
+    if kind == '[' {
+        while i < n && b[i] >= 0x20 && b[i] < 0x40 { i += 1 }
+        return if i < n && b[i] >= 0x40 && b[i] < 0x7F { i + 1 } else { i }
+    }
+    if kind == ']' || kind == 'P' || kind == '_' || kind == '^' || kind == 'X' {
+        // A string sequence runs to BEL or ESC \. Unterminated, only its opener is dropped.
+        for j in i..n {
+            if b[j] == 7 { return j + 1 }
+            if b[j] == 27 && j + 1 < n && b[j + 1] == '\\' { return j + 2 }
+        }
+        return i
+    }
+    if kind >= 0x20 && kind < 0x30 {
+        while i < n && b[i] >= 0x20 && b[i] < 0x30 { i += 1 }
+        return if i < n && b[i] < 0x7F { i + 1 } else { i }
+    }
+    if kind < 0x7F && kind >= 0x30 { i } else { at + 1 }
+}
+
+/// One safe line: escape sequences and controls gone, whitespace collapsed, at most `max`
+/// characters with an ellipsis when cut.
+pub fn clean(raw: str, max: u64) -> str {
+    let b: [u8] = raw
+    let out = ""
+    let count: u64 = 0
+    let gap = false
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 27 { i = escape_end(b, i); continue }
+        let d = std.text.decode_char(raw, i)
+        let c: u32 = d.c
+        i += d.len
+        if c == ' ' || (c >= 9 && c <= 13) || c == 0xA0 || c == 0x2028 || c == 0x2029 { gap = count > 0; continue }
+        if unprintable(c) { continue }
+        if count + 1 >= max && i < b.len() { out.push("…"); return out }
+        if gap { out.push(" "); count += 1; gap = false }
+        out.push_scalar(c)
+        count += 1
+    }
+    out
+}
+
+/// Columns a character takes in a terminal: two for wide East Asian text and emoji.
+priv fn char_width(c: u32) -> u64 {
+    if (c >= 0x300 && c <= 0x36F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0x200D { return 0 }
+    if (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3)
+        || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60)
+        || (c >= 0xFFE0 && c <= 0xFFE6) || (c >= 0x1F300 && c <= 0x1FAFF) || (c >= 0x20000 && c <= 0x3FFFD) { 2 } else { 1 }
+}
+
+pub fn width(s: str) -> u64 {
+    let w: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        w += char_width(d.c)
+        i += d.len
+    }
+    w
+}
+
+/// `s` cut to `max` columns, ending in an ellipsis when something was lost.
+pub fn fit(s: str, max: u64) -> str {
+    if width(s) <= max { return s.clone() }
+    if max == 0 { return "" }
+    let out = ""
+    let w: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        let cw = char_width(d.c)
+        if w + cw > max - 1 { break }
+        out.push_scalar(d.c)
+        w += cw
+        i += d.len
+    }
+    out.push("…")
+    out
+}
+
+pub fn pad(s: str, w: u64) -> str {
+    let out = fit(s, w)
+    let have = width(out)
+    if have < w { out.push(std.text.repeat(" ", w - have)) }
+    out
+}
+
+pub fn pad_left(s: str, w: u64) -> str {
+    let have = width(s)
+    if have >= w { return s.clone() }
+    let out = std.text.repeat(" ", w - have)
+    out.push(s)
+    out
+}
+
+/// 1304 as "1,304".
+pub fn thousands(n: u64) -> str {
+    let d = "$n"
+    let out = ""
+    for i in 0..d.len() {
+        if i > 0 && (d.len() - i) % 3 == 0 { out.push(",") }
+        out.push(d[i..i + 1])
+    }
+    out
+}
+
+/// "1 commit", "1,304 commits".
+pub fn count_of(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "${thousands(n)} ${one}s" } }
+
+/// A length of time in words, always rounded down.
+pub fn duration(s: i64) -> str {
+    let n: u64 = if s < 0 { 0 } else { s.to_u64() }
+    if n < 60 { "under a minute" }
+    else if n < 90 * 60 { count_of(n / 60, "minute") }
+    else if n < 48 * 3600 { count_of(n / 3600, "hour") }
+    else if n < 60 * 86400 { count_of(n / 86400, "day") }
+    else if n < 730 * 86400 { count_of(n * 100 / (86400 * 3044), "month") }
+    else {
+        let tenths = n * 10 / (86400 * 365)
+        "${tenths / 10}.${tenths % 10} years"
+    }
+}
+
+/// How two commit messages are compared: whitespace collapsed, ASCII lowercase, no final `.`, `!` or `…`.
+pub fn normalise(raw: str) -> str {
+    let s = std.text.ascii_lower_str(clean(raw, 200))
+    loop {
+        if s.ends_with("…") { s = s[0..s.len() - "…".len()].clone() }
+        else if s.ends_with(".") || s.ends_with("!") || s.ends_with(" ") { s = s[0..s.len() - 1].clone() }
+        else { break }
+    }
+    s
+}
+
+/// Messages so common that they say nothing about a project. Exact matches of `normalise` only;
+/// the list is section 7 of the methodology.
+pub fn is_generic(text: str) -> bool {
+    match text {
+        "initial commit" | "first commit" | "init" | "initial" | "initial version" | "initial import" | "start" | "begin"
+        | "setup" | "project setup" | "initial commit from create next app" | "initialize project using create react app"
+        | "wip" | "work in progress" | "fix" | "fixes" | "fixed" | "fix bug" | "fix bugs" | "bug fix" | "bugfix" | "bug fixes"
+        | "hotfix" | "fix typo" | "typo" | "typos" | "fix build" | "fix tests" | "fix test" | "fix ci" | "fix lint" | "fix it"
+        | "small fix" | "small fixes" | "minor fix" | "minor fixes" | "quick fix" | "update" | "updates" | "updated"
+        | "update readme" | "update readme.md" | "readme" | "readme.md" | "add readme" | "add readme.md" | "create readme.md"
+        | "change" | "changes" | "minor changes" | "small changes" | "more changes" | "more" | "stuff" | "misc" | "tweak"
+        | "tweaks" | "cleanup" | "clean up" | "refactor" | "refactoring" | "test" | "tests" | "testing" | "add tests" | "lint"
+        | "format" | "formatting" | "style" | "styling" | "docs" | "update docs" | "temp" | "tmp" | "asdf" | "foo" | "save"
+        | "checkpoint" | "backup" | "commit" | "final" | "final commit" | "done" | "finished" | "last commit" | "it works"
+        | "works" | "working" | "almost done" | "deploy" | "bump version" | "update dependencies" | "add license"
+        | "add gitignore" | "update gitignore" => true,
+        _ => false,
+    }
+}
+
+/// The words of `s`: runs of letters and digits, ASCII lowercase.
+pub fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let low = std.text.ascii_lower_str(s)
+    let from: u64 = 0
+    for i in 0..low.len() + 1 {
+        if i < low.len() && (std.text.is_ascii_alnum(low.byte(i)) || low.byte(i) >= 128) { continue }
+        if i > from { out.push(low[from..i].clone()) }
+        from = i + 1
+    }
+    out
+}

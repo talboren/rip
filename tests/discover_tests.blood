@@ -1,0 +1,44 @@
+namespace ripgit
+
+test "excludes match names, paths and wildcards" {
+    assert excluded_by("old", "/a/old")
+    assert !excluded_by("old", "/a/older")
+    assert excluded_by("old*", "/a/older")
+    assert excluded_by("work/client", "/home/me/work/client")
+    assert excluded_by("/a/b/", "/a/b")
+    assert excluded_by("work/*", "/home/work/x")
+    assert !excluded_by("b", "/b/c")
+}
+
+priv fn plant(paths: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } { for p in paths { std.sys.Fs.make_dir_all(p)? } }
+
+test "discovery skips dependencies, build output and hidden folders" {
+    provide { std.sys.MemFs } {
+        plant(["/w/app/.git", "/w/app/node_modules/dep/.git", "/w/build/.git", "/w/dist/x/.git", "/w/.cache/y/.git", "/w/deep/a/b/c/.git", "/w/skip/.git"])?
+        let s = Search { excludes: ["skip"] }
+        s.visit("/w", true, 64)
+        let got: Vec<str> = []
+        for f in s.repos { got.push(f.path.clone()) }
+        assert got == ["/w/app", "/w/build", "/w/deep/a/b/c"]
+        assert s.excluded == 1
+    }
+}
+
+test "marks replace each other and can be cleared" {
+    provide { std.sys.MemFs } {
+        let m = load_marks("/cfg")?
+        assert m.marks.is_empty()
+        m.set("/a", "r1", "finished")
+        m.set("/moved", "r1", "active")
+        m.set("/b", "", "ignore")
+        save_marks("/cfg", m)?
+        let back = load_marks("/cfg")?
+        assert back.marks.len() == 2
+        assert back.find("r1", ["/elsewhere"]) == "active"
+        assert back.find("", ["/b"]) == "ignore"
+        back.set("/b", "", "clear")
+        assert back.find("", ["/b"]) == ""
+        std.sys.Fs.write("/cfg/marks.json", b"{oops")?
+        assert (try load_marks("/cfg")).is_err()
+    }
+}

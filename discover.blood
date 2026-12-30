@@ -1,0 +1,113 @@
+namespace ripgit
+
+/// A folder that claims to be a Git repository.
+pub struct Found {
+    pub path: str
+    pub bare: bool = false
+}
+
+pub struct Search {
+    pub repos: Vec<Found> = []
+    pub folders: u64 = 0
+    pub unreadable: u64 = 0
+    /// Repositories passed over because of `--exclude`.
+    pub excluded: u64 = 0
+    pub excludes: Vec<str> = []
+    pub home: str = ""
+    priv seen: std.Set<(u64, u64)> = std.Set.new()
+}
+
+/// Never worth entering: package caches, editor state, virtual environments.
+priv fn never_enter(name: str) -> bool {
+    match name {
+        "node_modules" | "bower_components" | "jspm_packages" | "__pycache__" | "site-packages" | "venv" | "virtualenv"
+        | "Pods" | "Carthage" | "DerivedData" | "elm-stuff" | "deps_build" | "lost+found" | "$$RECYCLE.BIN"
+        | "System Volume Information" => true,
+        _ => name.starts_with("."),
+    }
+}
+
+/// Usually build output, but people do name projects like this: a repository right here counts,
+/// anything deeper doesn't.
+priv fn shallow_only(name: str) -> bool {
+    match name {
+        "target" | "vendor" | "dist" | "build" | "out" | "_build" | "deps" | "third_party" | "external" | "bin" | "obj"
+        | "coverage" => true,
+        _ => false,
+    }
+}
+
+priv fn system_folder(path: str, home: str) -> bool {
+    match path {
+        "/proc" | "/sys" | "/dev" | "/run" | "/boot" | "/nix" | "/snap" | "/usr" | "/bin" | "/sbin" | "/lib" | "/lib64"
+        | "/etc" | "/System" | "/Library" | "/Applications" | "/private" | "/cores" | "/Volumes" => return true,
+        _ => {}
+    }
+    if home.is_empty() { return false }
+    // macOS guards these with a permission prompt, and none of them holds source code.
+    for d in ["Library", "Applications", "Music", "Movies", "Pictures", "Public"] {
+        if path == std.path.join(home, d) { return true }
+    }
+    false
+}
+
+/// `--exclude` matches a folder name, or a path when it has a slash. `*` stands for any text.
+pub fn excluded_by(rule: str, path: str) -> bool {
+    if rule.contains("/") {
+        let r = if rule.ends_with("/") { rule[0..rule.len() - 1].clone() } else { rule.clone() }
+        if r.contains("*") { return wild(r, path) || wild("*/$r", path) }
+        return path == r || path.ends_with("/$r")
+    }
+    wild(rule, std.path.file_name(path) ?? path)
+}
+
+priv fn wild(pat: str, text: str) -> bool {
+    let p: [u8] = pat
+    let t: [u8] = text
+    let pi: u64 = 0
+    let ti: u64 = 0
+    let star: Option<u64> = .None
+    let mark: u64 = 0
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == '*' { star = .Some(pi); mark = ti; pi += 1 }
+        else if pi < p.len() && (p[pi] == t[ti] || p[pi] == '?') { pi += 1; ti += 1 }
+        else if star is .Some(s) { pi = s + 1; mark += 1; ti = mark }
+        else { return false }
+    }
+    while pi < p.len() && p[pi] == '*' { pi += 1 }
+    pi == p.len()
+}
+
+pub fn Search.visit(mut s: Search, dir: str, top: bool, depth: u64) needs { std.sys.Fs } {
+    if depth == 0 { return }
+    let st = std.sys.Fs.lstat(dir) catch { std.sys.IoError { .. } => { s.unreadable += 1; return } }
+    // Bind mounts and overlapping arguments can show one folder twice.
+    if !s.seen.insert((st.dev, st.inode)) { return }
+    let items = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => { s.unreadable += 1; return } }
+    s.folders += 1
+    let git = false
+    let head = false
+    let objects = false
+    let refs = false
+    for it in items {
+        match it.name {
+            ".git" => { git = true }
+            "HEAD" => { head = it.kind is .File }
+            "objects" => { objects = it.kind is .Dir | .Symlink }
+            "refs" => { refs = it.kind is .Dir | .Symlink }
+            _ => {}
+        }
+    }
+    if git { s.repos.push(Found { path: dir.clone() }) }
+    else if head && objects && refs { s.repos.push(Found { path: dir.clone(), bare: true }); return }
+    let name = std.path.file_name(dir) ?? ""
+    if !top && shallow_only(name) { return }
+    for it in items {
+        if !(it.kind is .Dir) || never_enter(it.name) { continue }
+        let path = std.path.join(dir, it.name)
+        if system_folder(path, s.home) { continue }
+        let skip = for rule in s.excludes { if excluded_by(rule, path) { break true } } else { false }
+        if !skip { s.visit(path, false, depth - 1) }
+        else if std.sys.Fs.exists(std.path.join(path, ".git")) ?? false { s.excluded += 1 }
+    }
+}
