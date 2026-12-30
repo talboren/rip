@@ -1,0 +1,9 @@
+{
+  // Static files only: there is no Worker script. Response headers come from dist/_headers.
+  "name": "rip",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "rip.tal.bo", "custom_domain": true }]
+}

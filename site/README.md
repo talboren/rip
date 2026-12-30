@@ -37,9 +37,13 @@ node site/tools/media.mjs /tmp/ripdemo              # docs/images and the social
 To refresh the terminal on the page, copy `/tmp/ripdemo/84.cast` and `44.cast` over `site/src/terminal-*.cast`.
 The recording plays the scan with its measured times. The clock is stepped frame by frame, so nothing is sped up.
 
-## Before launch
+## Deploy
 
-- Remove the "Not live yet" notice once `install.sh` finds a release, and the Mac note once it has run on a Mac.
-- Set `SITE_URL`.
+The page is live at https://rip.tal.bo, served as static files by a Cloudflare Worker (`site/wrangler.jsonc`).
+
+```sh
+SITE_URL=https://rip.tal.bo/ node site/build.mjs
+npx wrangler deploy --config site/wrangler.jsonc    # needs CLOUDFLARE_API_TOKEN
+```
 
 `dejavu-mono-subset.woff2` is DejaVu Sans Mono, cut down to the characters the terminal uses ([licence](https://dejavu-fonts.github.io/License.html)).

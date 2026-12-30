@@ -1,6 +1,6 @@
 # rip launch drafts · 31 December 2026
 
-Hold for release verification and separate publication approval. Replace [link] with the approved public demo URL.
+Hold for release verification and separate publication approval.
 
 ## X · single post
 
@@ -10,13 +10,13 @@ rip turns your local Git repos into a pixel-art graveyard. Even the ones you nev
 
 A moment of silence for the projects whose first and last words were “initial commit”.
 
-[link]
+https://rip.tal.bo
 
 ## X · thread
 
 **1/3** How many side projects did you start in 2026? How many made it to a second commit?
 
-rip draws a pixel-art graveyard from the Git repos on your machine. [link]
+rip draws a pixel-art graveyard from the Git repos on your machine. https://rip.tal.bo
 
 **2/3** Pick a headstone to read your last commit subject. A project gets one after 90 quiet days, or just 30 if it lasted less than a week.
 
@@ -58,9 +58,9 @@ Use a fixture with one “initial commit” repo. Cut between steps without impl
 ## Launch-day checklist
 
 - [ ] Confirm scope and approval for each public surface. Hold posts for approval.
-- [ ] Verify the actual release on clean Linux x86-64 and Apple silicon hosts. Retain the untested Mac warning until a native run succeeds. Check `type -a ripgit` and test the exact install and scan instructions.
+- [ ] Verify the actual release on clean Linux x86-64 and Apple silicon hosts. Check `type -a ripgit` and test the exact install and scan instructions.
 - [ ] Reconcile README and site with shipped options, classification thresholds, overrides and report opening steps. Check the first-release notice against the live installer.
 - [ ] Test an offline scan and report with fictional repos. Check for network requests, inspect anonymous HTML and review the exported card for names, paths, identities and non-generic commit text.
 - [ ] Verify the three existing README images and alt text. Reuse the site recording and check any replacements in `docs/images/` before switching links. Check demo, mobile crop, social preview, release assets and build links.
-- [ ] Replace [link], confirm the HN destination is usable without signing in and have the author verify first-person wording. Recheck all commands and character counts.
+- [ ] Confirm the HN destination is usable without signing in and have the author verify first-person wording. Recheck all commands and character counts.
 - [ ] If authorized aggregate figures exist, record a baseline for the [48-hour test](RESEARCH.md). Leave missing data unknown.

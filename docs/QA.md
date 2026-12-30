@@ -10,6 +10,9 @@ Git 2.47.3; headless Chromium. Both release candidates were rebuilt from that co
 
 ## Verdict: ship for Linux x86-64; macOS is not verified
 
+**Added after this test:** the project owner ran `scripts/mac-selftest.sh` with the Mac file above on an Apple silicon Mac and
+reported that it passed. Everything under this line describes the state before that.
+
 This verdict is for the Linux file above and no other. The one open wording defect, in the README, was fixed after the test. It never held up a
 launch. **Nothing has been run on a Mac**, so the Apple silicon binary is not covered. Run `scripts/mac-selftest.sh` on
 one before calling it supported.
