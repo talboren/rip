@@ -1,0 +1,38 @@
+namespace ripgit
+
+priv fn skip(name: str) -> bool {
+    match name { "node_modules" | "target" | ".git" | "vendor" | "dist" | ".cache" => true, _ => false }
+}
+
+priv fn find(root: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    if depth == 0 { return }
+    let items = std.sys.Fs.list(root) catch { std.sys.IoError { .. } => return }
+    for it in items { if it.name == ".git" { out.push(root.clone()); break } }
+    for it in items {
+        if it.kind is .Dir && !skip(it.name) { find(std.path.join(root, it.name), depth - 1, mut out) }
+    }
+}
+
+priv fn report(path: str) -> str needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let repo = git.open(path)?
+    let store = git.object.Store.open(repo)?
+    let .Some(head) = git.refs.resolve_head(repo)? else { return "$path: empty" }
+    let w = git.rev.Walk.new(git.rev.WalkOptions {})
+    w.push(head)
+    let all = w.walk(mut store)?
+    let last = all[0].commit
+    let first = all[all.len() - 1].commit
+    "$path: ${all.len()} commits, first ${first.author.timestamp}, last ${last.author.timestamp}, last words: ${last.summary}"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let repos: Vec<str> = []
+        for a in std.os.args() { find(a, 8, mut repos) }
+        for r in repos {
+            let line = report(r) catch { _ => "$r: unreadable" }
+            std.sys.Stdio.write_out("$line\n") ?? ()
+        }
+        0
+    }
+}

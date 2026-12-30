@@ -1,0 +1,6 @@
+.blood/
+/build/
+/dist/
+node_modules/
+/ripgit
+.DS_Store
