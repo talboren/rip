@@ -33,7 +33,7 @@ blood build --release -o build/ripgit
 ./build/ripgit ~/Developer
 ```
 
-Linux x86-64 has been tested. The Apple silicon binary has been built but has yet to run on a Mac. See [build instructions](docs/BUILDING.md).
+Linux x86-64 has been tested. The Apple silicon binary targets macOS 15 or later. It has been built but has yet to run on a Mac. See [build instructions](docs/BUILDING.md).
 
 [![Recording: ripgit scans a folder, then the cemetery, one inscription and the share card](docs/images/rip.webp)](docs/images/rip.mp4)
 
