@@ -14,6 +14,7 @@ const sizes = [[1440, 900], [1024, 768], [390, 844], [320, 640], [844, 390], [19
 await Promise.all(sizes.map(async ([width, height]) => { const p = await open({ viewport: { width, height } }), n = `${width}x${height}`;
   ok(`${n} no sideways overflow`, await p.evaluate(() => { scrollTo(50, 0); return scrollX === 0; }));
   const o = await p.evaluate(() => { const r = q => document.querySelector(q).getBoundingClientRect(), h = r('#facts'), bar = r('#bar'); return [h.bottom, bar.top, h.right]; }); ok(`${n} sky text clear of the controls`, o[0] < o[1] && o[2] <= width, o.join());
+  if (width >= 390 && width < 761) ok(`${n} terminal text fits its frame`, await p.evaluate(() => { const t = document.querySelector('.term'); return t.scrollWidth <= t.clientWidth; }));
   await p.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; scrollTo(0, 1e5); }); await p.waitForTimeout(300); ok(`${n} no errors or outside requests`, !p.problems.length, p.problems.join('; ')); await p.context().close(); }));
 
 await Promise.all([async () => { // mouse

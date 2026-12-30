@@ -60,7 +60,7 @@ html:not([data-ready]) #bar{visibility:hidden}
  #below{font:24px/28px Jersey15,ui-monospace,monospace}
  #below h2{font-size:43px;line-height:42px;margin-bottom:16px}
  #run{padding-top:84px!important}
- .term{margin:0 -6px;padding:4px 6px}.term pre{font-size:min(13px,calc((100vw - 44px)/44/.6021));line-height:1.22}.term .wide{display:none}.term .slim{display:block}
+ .term{margin:0 -12px;padding:4px 7px}.term pre{font-size:min(13px,calc((100vw - 44px)/44/.6021));line-height:1.22}.term .wide{display:none}.term .slim{display:block}
  #rules,#privacy-note,#install{margin-top:150px!important}#below>footer{margin-top:150px}
  #buried li{grid-template-columns:84px 1fr;gap:14px}
  .cmd{flex-wrap:wrap}.cmd code{font-size:14px;padding:10px 12px}
