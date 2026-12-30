@@ -156,7 +156,7 @@ class Scene {
         spans.forEach(([a, b, list, need], half) => { if (!this.fillRow(r, a, b, list, need, gap)) short ||= half ? 'garden' : 'graves'; }); });
       return short; };
     // if the boards need more open ground than there is, the walk gets longer
-    for (let i = 0, short; i < 200 && (short = arrange()); i++) { const d = W * .05; if (short === 'graves' && hasB) cg += d; L += d; }
+    for (let i = 0, short; i < 200 && (short = arrange() || (this.gate != null && rows.some(r => this.inSky(this.gateX(r), r.y, r.p, this.gateBox(r))) ? 'graves' : '')); i++) { const d = W * .05; if (short === 'graves' && hasB) cg += d; L += d; }
     this.items = rows.flatMap(r => r.items); this.stones = this.items.filter(i => i.kind === 'stone').sort((a, b) => (a.ref.died ?? 0) - (b.ref.died ?? 0));
     this.nav = [...this.items].sort((a, b) => this.camFor(a) - this.camFor(b) || a.row.i - b.row.i);
   }
@@ -165,20 +165,22 @@ class Scene {
     const spread = s => { let x = a; list.forEach((it, j) => { const e = each * s, jit = (hash2(j, r.i, 31) - .5) * Math.max(0, Math.min(e * .7, 26)); it.x = Math.round(x + e / 2 + it.w / 2 + jit); x += it.w + e; it.y = r.y + Math.round((hash2(j, r.i, 9) - .3) * 5); if (alone) it.x = Math.round(W * (it.kind === 'stone' ? .5 : .24)); }); };
     if (o.card) { spread(1); return true; }
     const signs = this.signs.length; for (const s of [1, .75, .5, .25, 0]) {
-      spread(s); this.signs.length = signs; let edge = a, ok = true;
-      for (let j = 0; j < n && ok; j++) { const it = list[j], lo = edge + it.w / 2, hi = b - it.w / 2, want = clamp(it.x, lo, Math.max(lo, hi)); it.box ||= drawnBox(it);
-        const free = x => { it.x = x; return !this.signs.some(q => covers(x, it.y, r.p, it.box, q, W, L)) && !(it.px.face && (list.slice(0, j).some(q => covers(q.x, q.y, r.p, q.box, it, W, L)) || this.gateCovers(it) || this.badView(it))); };
+      spread(s); this.signs.length = signs; let edge = a, ok = true; const queue = [...list], slots = list.map(it => it.x - it.w / 2);
+      for (let j = 0; j < n && ok; j++) { const start = it => clamp(slots[j] + it.w / 2, edge + it.w / 2, Math.max(edge + it.w / 2, b - it.w / 2)), under = it => this.inSky(start(it), it.y, r.p, it.box ||= drawnBox(it));
+        const next = under(queue[0]) ? Math.max(0, queue.findIndex(q => !under(q))) : 0, it = queue.splice(next, 1)[0], lo = edge + it.w / 2, hi = b - it.w / 2, want = start(it); // too tall for the words above: let a shorter one go first
+        const free = x => { it.x = x; return !this.inSky(x, it.y, r.p, it.box) && !this.signs.some(q => covers(x, it.y, r.p, it.box, q, W, L)) && !(it.px.face && (list.some(q => !queue.includes(q) && q !== it && covers(q.x, q.y, r.p, q.box, it, W, L)) || this.gateCovers(it) || this.badView(it))); };
         ok = false; for (let d = 0; !ok && (want + d <= hi || want - d >= lo); d++) ok = want + d <= hi && free(Math.round(want + d)) || d > 0 && want - d >= lo && free(Math.round(want - d));
         edge = it.x + it.w / 2 + Math.min(gap, 5); if (it.px.face) this.signs.push(it); }
       if (ok) return true;
     }
     return false;
   }
+  gateBox(r) { return { l: -23, r: 23, t: -Math.round(25 * r.k) - 2 }; }
   gateX(r) { return Math.round(this.W / 2 + this.gate * r.p + 9 + this.gateLean(r.i)); }
-  gateCovers(sign) { return this.gate != null && this.rows.some(r => r.i > sign.row.i && covers(this.gateX(r), r.y, r.p, { l: -23, r: 23, t: -Math.round(25 * r.k) - 2 }, sign, this.W, this.L)); }
-  badView(sign) { // the opening view is the one people share: no board cut off by its edge, or behind the words in the sky
-    const { W, L } = this, [fl, ft, fr] = sign.px.face, x = sign.x - Math.round(sign.px.foot.x), y = sign.y - sign.px.foot.y, away = L > W * .4 ? W * .3 : L;
-    return x + fl < W && x + fr > W - 2 || (this.o.head || []).some(([l, , r, b]) => y + ft < b + 2 && x + fl - away * sign.row.p < r + 4 && x + fr > l - 4);
+  gateCovers(sign) { return this.gate != null && this.rows.some(r => r.i > sign.row.i && covers(this.gateX(r), r.y, r.p, this.gateBox(r), sign, this.W, this.L)); }
+  badView(sign) { const [fl, , fr] = sign.px.face, x = sign.x - Math.round(sign.px.foot.x); return x + fl < this.W && x + fr > this.W - 2; } // the opening view is the one people share: no board cut off by its edge
+  inSky(x, y, p, b) { // does it reach up into the title and the lines under it, before they fade?
+    const { W, L } = this, away = L > W * .4 ? W * .3 : L; return (this.o.head || []).some(([l, , r, bottom]) => y + b.t < bottom + 3 && x + b.l - away * p < r + 5 && x + b.r > l - 5);
   }
   gateLean(i) { return Math.round(((this.rows.length - 1) / 2 - i) * 12); } // the wall runs back at an angle
   camFor(it) { return (it.x - this.W / 2) / it.row.p; }
@@ -204,7 +206,7 @@ class Scene {
       const lamps = []; if (!o.noLamps) { const step = o.lampStep ?? (this.tall ? 150 : 190); if (last && !o.card) for (let x = (this.tall ? 34 : 62); x < r.w; x += step) lamps.push([x, pathTop + 3]); else if (ri % 2 === (rows.length % 2 ? 1 : 0) || o.card) for (let x = 110 + ri * 53; x < r.w; x += step * 1.35) lamps.push([x, r.y + 3]); }
       for (const l of lamps) for (const it of r.items) if (it.kind !== 'stone' && it.kind !== 'dormant' && Math.abs(l[0] - it.x) < it.w / 2 + 6) l[0] = it.x + it.w / 2 + 9;
       // a lantern steps aside for any board, here or further back, or stays in the shed
-      if (this.signs.length) for (let i = lamps.length - 1; i >= 0; i--) { const [x0, y] = lamps[i], box = { l: -3, r: 8, t: -32 }, clear = x => x > 4 && x < r.w - 8 && !this.signs.some(q => q.row.i <= ri && covers(x, y, r.p, box, q, this.W, this.L, 8)) && !r.items.some(q => q.kind === 'mark' && Math.abs(x - q.x) < q.w / 2 + 6); let d = 0; while (d < 90 && !clear(x0 + d) && !clear(x0 - d)) d++; if (d === 90) lamps.splice(i, 1); else lamps[i][0] = clear(x0 + d) ? x0 + d : x0 - d; }
+      if (!o.card) for (let i = lamps.length - 1; i >= 0; i--) { const [x0, y] = lamps[i], box = { l: -3, r: 8, t: -32 }, clear = x => x > 4 && x < r.w - 8 && !this.inSky(x, y, r.p, box) && !lamps.some((q, k) => k !== i && Math.abs(q[0] - x) < 60) && !this.signs.some(q => q.row.i <= ri && covers(x, y, r.p, box, q, this.W, this.L, 8)) && !r.items.some(q => q.kind === 'mark' && Math.abs(x - q.x) < q.w / 2 + 6); let d = 0; while (d < 90 && !clear(x0 + d) && !clear(x0 - d)) d++; if (d === 90) lamps.splice(i, 1); else lamps[i][0] = clear(x0 + d) ? x0 + d : x0 - d; }
       const list = [...r.items].sort((a, b) => a.y - b.y);
       for (const it of list) { const f = it.px.foot, X = it.x - Math.round(f.x), Y = it.y - top - f.y; it.X = X; it.Y = Y + top; const hz = haze * (it.kind === 'stone' ? .62 : .5);
         const sp = new Px(it.px.w, it.px.h); sp.d.set(it.px.d); if (hz > .02) sp.tint(HAZE, hz); it.spr = sp;
