@@ -58,3 +58,21 @@ test "a mark follows a moved folder, but never reaches a sibling from the same t
     let twin = History { path: "/twin", name: "twin", ids: [7] }
     assert m.assign([moved, twin], [[0], [1]], [true]) == ["", ""]
 }
+
+test "a mark reaches its repository from any of its worktrees, new marks and old" {
+    let m = Marks {}
+    m.set("/main", "", "finished")
+    let tree = History { path: "/tree", owner: "/main", name: "main" }
+    let other = History { path: "/other", owner: "/other", name: "other" }
+    assert m.assign([tree.clone(), other.clone()], [[0], [1]], [false]) == ["finished", ""]
+    let old = Marks {}
+    old.set("/tree", "", "active")
+    assert old.assign([tree, other], [[0], [1]], [false]) == ["active", ""]
+}
+
+test "the owner is the main folder, or the Git folder when it has another name" {
+    let r = git.Repo { root: "/tree", git_dir: "/main/.git/worktrees/tree", common_dir: "/main/.git", prefix: "", bare: false }
+    assert owner_of(r) == "/main"
+    r.common_dir = "/srv/x.git"
+    assert owner_of(r) == "/srv/x.git"
+}

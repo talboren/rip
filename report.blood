@@ -75,3 +75,16 @@ pub fn fill_page(page: str, json: str) -> str {
     out.push(page[at + slot.len() - 1..])
     out
 }
+
+/// Makes a new folder in `root` that only we can enter. A fixed name would not do: in a shared
+/// `/tmp` anyone can make that folder first and swap the page before the browser opens it.
+/// `mkdir` fails on anything already there, a link included, so a name that is guessed is skipped.
+pub fn private_folder(root: str) -> Option<str> needs { std.sys.Fs } {
+    for _ in 0..64 {
+        let (pid, n) = std.sys.Fs.temp_seed("rip-report")
+        let path = std.path.join(root, "rip-report-$pid-$n")
+        let made = try { std.sys.Fs.create_dir_mode(path, 0o700)?; true } catch { std.sys.IoError { .. } => false }
+        if made { return .Some(path) }
+    }
+    .None
+}

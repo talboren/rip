@@ -33,6 +33,12 @@ pub fn open_found(found: Found) -> Opened needs { std.sys.Fs } {
     .Ready(Candidate { path: found.path.clone(), config: parse_config(raw.view_of()), repo: move repo })
 }
 
+/// The folder that stands for a repository whichever worktree it is opened from: the main one, or
+/// the Git folder itself when that isn't called `.git`.
+pub fn owner_of(r: git.Repo) -> str {
+    if (std.path.file_name(r.common_dir) ?? "") == ".git" { std.path.parent(r.common_dir) ?? r.common_dir.clone() } else { r.common_dir.clone() }
+}
+
 priv fn git_reason(e: git.Error) -> str { if e is .UnsupportedFormat { "unsupported_format" } else { "corrupt" } }
 
 /// Names the storage format behind a failed read, when it is one the `git` package can't read.
@@ -108,7 +114,7 @@ priv fn read_history(c: Candidate, id: Identity, now: i64) -> Outcome needs { st
     let .Some(start) = tip else { return .Skipped("empty") }
 
     let h = History {
-        path: c.path.clone(), name: display_name(c), bare: c.repo.bare, tip: prefix(start), tip_id: start.to_hex(),
+        path: c.path.clone(), owner: owner_of(c.repo), name: display_name(c), bare: c.repo.bare, tip: prefix(start), tip_id: start.to_hex(),
         remote: normal_remote(c.config.remote), has_remote: c.config.has_remote,
     }
     let seen: std.Set<git.Oid> = std.Set.new()

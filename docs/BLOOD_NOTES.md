@@ -37,6 +37,7 @@ Nothing has been filed upstream.
 | `git.object.parse_commit` refuses a whole commit when its date overflows or is missing, takes only the first line of a subject, and ignores the `encoding` header; `git log` handles all three | Own parser in `commit.blood`, on top of `Store.read` |
 | `git.diff.diff_trees` returns every changed file at once, with no limit to pass in | Own walk in `lines.blood` that pays for each folder before opening it |
 | `std.sys.Fs.list` leaves out names that aren't UTF-8 (documented, easy to miss), and `git.open` takes only a `str` | `Fs.list_lossless` finds them; rip counts and names them, but can't read them |
+| `std.sys.Fs.stat` gives a file's mode but not its owner. The owner needs `std.os.Libc`, which means granting the package raw system calls | rip never has to ask: a report that can't go in the cache gets a new folder of its own, made with `Fs.create_dir_mode` |
 | Native builds use the build machine's CPU features | `BLOOD_CPU=generic` for the binaries we hand out |
 | No macOS SDK on Linux | Cross-links with lld and a stub `libSystem`. See `BUILDING.md` |
 

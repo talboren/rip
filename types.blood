@@ -168,6 +168,8 @@ pub struct Rec {
 /// Everything read from one repository.
 pub struct History {
     pub path: str
+    /// The same for a repository and all its linked worktrees. See `owner_of`.
+    pub owner: str = ""
     pub name: str
     pub bare: bool = false
     pub remote: str = ""

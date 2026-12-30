@@ -114,7 +114,7 @@ priv fn inside_repo(path: str, cs: Vec<Candidate>) -> bool {
     false
 }
 
-/// Where the output goes. rip never writes inside a repository it reads.
+/// Where the output goes, or "" for a temporary folder. rip never writes inside a repository it reads.
 priv fn choose_output(o: Options, home: str, label: str, cs: Vec<Candidate>) -> str needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
     if !o.output.is_empty() {
         let dir = std.path.parent(o.output) ?? "."
@@ -127,9 +127,20 @@ priv fn choose_output(o: Options, home: str, label: str, cs: Vec<Candidate>) -> 
     let xdg = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
     let file = "rip-$label.html"
     let cache = if std.path.is_abs(xdg) { std.path.join(xdg, "rip") } else if !home.is_empty() { std.path.join(home, ".cache/rip") } else { "" }
-    if !cache.is_empty() && !inside_repo(cache, cs) { return std.path.join(cache, file) }
-    let tmp = std.sys.Env.var("TMPDIR") ?? ""
-    std.path.join(if std.path.is_abs(tmp) { tmp } else { "/tmp" }, "rip-report/$file")
+    let real = std.path.resolve(cache) catch { std.sys.IoError { .. } => cache.clone() }
+    if !cache.is_empty() && !inside_repo(real, cs) { return std.path.join(cache, file) }
+    ""
+}
+
+/// A new private folder for the report, for when the cache can't be used.
+priv fn temporary(cs: Vec<Candidate>) -> str needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    for base in [std.sys.Env.var("TMPDIR") ?? "", "/tmp"] {
+        if !std.path.is_abs(base) { continue }
+        let root = std.path.resolve(base) catch { std.sys.IoError { .. } => continue }
+        if inside_repo(root, cs) { continue }
+        if private_folder(root) is .Some(dir) { return dir }
+    }
+    fail Trouble { message: "found no safe place for the report; choose one with --output FILE" }
 }
 
 priv fn save(path: str, text: str) needs { std.sys.Fs } fails { Trouble } {
@@ -192,20 +203,23 @@ priv fn mark(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
         .Bad(reason) => fail Trouble { message: "${clean(top, 300)}: ${reason_words(reason)}" },
     }
     let everyone = Identity { everyone: true }
+    let owner = owner_of(c.repo)
+    marks.marks.retain { k => k.path != top && k.path != owner }
     let tip = ""
     if read_repo(c, everyone, now) is .Read(h) {
-        tip = h.tip_id.clone()
+        // A worktree can sit on a commit that no branch has. The main folder's own is a safer clue.
+        let first: Option<History> = if owner == top { .None } else { history_at(owner, everyone, now) }
+        tip = if first is .Some(there) { there.tip_id.clone() } else { h.tip_id.clone() }
         // One project has one mark: drop those of its other clones, and of where it used to be.
         let same: Vec<str> = []
         for k in marks.marks {
-            if k.path == top { continue }
             let other = history_at(k.path, everyone, now)
-            let ours = if other is .Some(there) { let of = group([h.clone(), there.clone()]); of[0] == of[1] } else { k.within(h) }
+            let ours = if other is .Some(there) { let of = group([h.clone(), there.clone()]); there.owner == owner || of[0] == of[1] } else { k.within(h) }
             if ours { same.push(k.path.clone()) }
         }
         marks.marks.retain { k => !same.contains(k.path) }
     }
-    marks.set(top, tip, status)
+    marks.set(owner, tip, status)
     save_marks(dir, marks) catch { std.sys.IoError { kind, path } => fail Trouble { message: "cannot write ${clean(path, 300)}: ${kind.message()}" } }
     let name = clean(tilde(top, home), 300)
     say(if status == "clear" { "Cleared the mark on $name.\n" } else { "Marked $name as $status. Run ripgit again to see it.\n" })
@@ -310,6 +324,7 @@ priv fn scan(o: Options, home: str, now: i64) needs { World } fails { Trouble } 
         say("\n  No Git repositories here. Nothing buried, nothing to dig up.\n  Try the folder where you keep code: ripgit ~/Developer\n\n")
         return
     }
+    if target.is_empty() { target = std.path.join(temporary(cs)?, "rip-$label.html") }
     save(target, fill_page(PAGE, json))?
     let extras = Extras {
         report_path: clean(tilde(target, home), 400), broken: if o.anonymous { [] } else { skips.broken.clone() },
