@@ -18,7 +18,7 @@ A moment of silence for the projects whose first and last words were “initial 
 
 rip draws a pixel-art graveyard from the Git repos on your machine. [link]
 
-**2/3** Pick a headstone to read the last commit. A project gets one after 90 quiet days, or just 30 if it lasted less than a week.
+**2/3** Pick a headstone to read your last commit subject. A project gets one after 90 quiet days, or just 30 if it lasted less than a week.
 
 Yes, sometimes the script was finished.
 
@@ -38,9 +38,9 @@ I wanted a year in review that included the projects that never made it to GitHu
 
 Point ripgit at a projects folder. Blood reads the Git history and writes a self-contained HTML report. You can try the demo with fictional repos before installing anything. The scan and report work offline. The full report can contain paths and commit messages, so keep that file private.
 
-The year is the year of the first commit. A repo counts as yours if you made the root commit or at least half the commits. A project goes quiet for 90 days before it gets a headstone, or 30 days if the first and last commits were less than a week apart.
+The year comes from your first dated commit. You need at least half the human commits, or at least a quarter if you wrote the root commit. Status is measured today. A collaborator’s commit or a rebase can restart the clock. A project goes quiet for 90 days before it gets a headstone, or 30 days if your first and last commits were less than a week apart.
 
-The obvious false positive is a small tool that still works. What would help distinguish a finished script from an abandoned one using only local history?
+A small tool that still works can end up buried. Mark it finished with `ripgit mark PATH finished` and scan again. What would help distinguish a finished script from an abandoned one using only local history?
 
 ## Recording · 22 seconds, silent
 
@@ -57,10 +57,10 @@ Use a fixture with one “initial commit” repo. Cut between steps without impl
 
 ## Launch-day checklist
 
-- [ ] Confirm scope and approval for each public surface. Keep all drafts private until authorized.
+- [ ] Confirm scope and approval for each public surface. Hold posts for approval.
 - [ ] Verify the actual release on clean Linux x86-64 and Apple silicon hosts. Retain the untested Mac warning until a native run succeeds. Check `type -a ripgit` and test the exact install and scan instructions.
-- [ ] Reconcile README and site with shipped options, classification thresholds, overrides and report opening steps. Remove prototype labels only for verified features.
+- [ ] Reconcile README and site with shipped options, classification thresholds, overrides and report opening steps. Check the first-release notice against the live installer.
 - [ ] Test an offline scan and report with fictional repos. Check for network requests, inspect anonymous HTML and review the exported card for names, paths, identities and non-generic commit text.
-- [ ] Capture all three README shots, verify image links and alt text, then record the clip. Check demo, mobile crop, social preview, release assets and build links.
+- [ ] Verify the three existing README images and alt text. Reuse the site recording and check any replacements in `docs/images/` before switching links. Check demo, mobile crop, social preview, release assets and build links.
 - [ ] Replace [link], confirm the HN destination is usable without signing in and have the author verify first-person wording. Recheck all commands and character counts.
 - [ ] If authorized aggregate figures exist, record a baseline for the [48-hour test](RESEARCH.md). Leave missing data unknown.
